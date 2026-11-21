@@ -1,0 +1,47 @@
+name: mobile-money
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: momo
+      POSTGRES_USER: momo
+      POSTGRES_PASSWORD: momo
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U momo -d momo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    profiles: ["app"]          # `docker compose --profile app up` to run the gateway in Docker too
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/momo
+      DB_USERNAME: momo
+      DB_PASSWORD: momo
+    ports:
+      - "8080:8080"
+
+  # Echoes every request it receives: use http://webhook-sink:8080/ (from the app container)
+  # or http://localhost:8081/ (from the host) as a merchant webhook URL during development.
+  webhook-sink:
+    image: mendhak/http-https-echo:37
+    environment:
+      HTTP_PORT: 8080
+    ports:
+      - "8081:8080"
+
+volumes:
+  pgdata:

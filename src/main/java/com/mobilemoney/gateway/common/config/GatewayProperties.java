@@ -1,0 +1,50 @@
+package com.mobilemoney.gateway.common.config;
+
+import java.time.Duration;
+import java.util.List;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+@ConfigurationProperties(prefix = "gateway")
+public record GatewayProperties(
+        String publicBaseUrl,
+        String encryptionKey,
+        BootstrapAdmin bootstrapAdmin,
+        Payments payments,
+        Webhooks webhooks,
+        Providers providers) {
+
+    public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
+
+    public record Payments(
+            @DefaultValue("15m") Duration pendingTimeout,
+            @DefaultValue("2m") Duration recheckAfter) {}
+
+    public record Webhooks(
+            @DefaultValue("5s") Duration connectTimeout,
+            @DefaultValue("10s") Duration readTimeout,
+            @DefaultValue({"1m", "5m", "30m", "2h", "6h", "12h"}) List<Duration> retrySchedule) {}
+
+    public record Providers(Mock mock, Mtn mtn, Airtel airtel) {}
+
+    public record Mock(@DefaultValue("false") boolean enabled) {}
+
+    public record Mtn(
+            @DefaultValue("false") boolean enabled,
+            String baseUrl,
+            @DefaultValue("sandbox") String targetEnvironment,
+            @DefaultValue("EUR") String currency,
+            String subscriptionKey,
+            String apiUser,
+            String apiKey) {}
+
+    public record Airtel(
+            @DefaultValue("false") boolean enabled,
+            String baseUrl,
+            @DefaultValue("UG") String country,
+            @DefaultValue("UGX") String currency,
+            String clientId,
+            String clientSecret,
+            String callbackHashKey) {}
+}

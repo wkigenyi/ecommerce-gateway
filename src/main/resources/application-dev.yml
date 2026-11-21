@@ -1,0 +1,16 @@
+# Local development profile: mock provider on, throwaway secrets.
+# NEVER use these values outside local development.
+gateway:
+  encryption-key: ${ENCRYPTION_KEY:ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=}
+  bootstrap-admin:
+    password: ${ADMIN_PASSWORD:admin123}
+  payments:
+    pending-timeout: 5m
+    recheck-after: 30s
+  providers:
+    mock:
+      enabled: true
+
+logging:
+  level:
+    com.mobilemoney: DEBUG

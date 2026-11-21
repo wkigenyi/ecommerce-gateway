@@ -1,0 +1,9 @@
+gateway:
+  encryption-key: dGVzdC1vbmx5LWVuY3J5cHRpb24ta2V5LTMyLWJ5dGU=
+  bootstrap-admin:
+    password: test-admin-pass
+  scheduling:
+    enabled: false
+  providers:
+    mock:
+      enabled: true
