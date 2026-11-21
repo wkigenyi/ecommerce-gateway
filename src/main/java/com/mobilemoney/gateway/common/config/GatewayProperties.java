@@ -28,7 +28,12 @@ public record GatewayProperties(
     public record Webhooks(
             @DefaultValue("5s") Duration connectTimeout,
             @DefaultValue("10s") Duration readTimeout,
-            @DefaultValue({"1m", "5m", "30m", "2h", "6h", "12h"}) List<Duration> retrySchedule) {}
+            /* Delay before each retry; after the last one the delivery is DEAD. */
+            @DefaultValue({"1m", "5m", "30m", "2h", "6h", "12h"}) List<Duration> retrySchedule,
+            /* How long a claimed delivery is reserved for one worker before another may retry it. */
+            @DefaultValue("2m") Duration lease,
+            @DefaultValue("5s") Duration pollInterval,
+            @DefaultValue("50") int batchSize) {}
 
     public record Providers(Mock mock, Mtn mtn, Airtel airtel) {}
 

@@ -47,20 +47,25 @@ public abstract class IntegrationTest {
     }
 
     /** A merchant created through the admin API, with one API key. */
-    protected record TestMerchant(String id, String code, String apiKey) {
+    protected record TestMerchant(String id, String code, String apiKey, String webhookSecret) {
         public String bearer() {
             return "Bearer " + apiKey;
         }
     }
 
     protected TestMerchant newMerchant(String accountMode, String environment) throws Exception {
+        return newMerchant(accountMode, environment, null);
+    }
+
+    /** {@code webhookUrl} may be null for a merchant without webhooks. */
+    protected TestMerchant newMerchant(String accountMode, String environment, String webhookUrl) throws Exception {
         String code = uniqueCode("m");
         String created = mvc.perform(post("/api/admin/merchants").with(admin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"code":"%s","name":"Merchant %s","accountMode":"%s",
-                                 "webhookUrl":"https://merchant.example/hooks"}
-                                """.formatted(code, code, accountMode)))
+                                {"code":"%s","name":"Merchant %s","accountMode":"%s"%s}
+                                """.formatted(code, code, accountMode,
+                                webhookUrl == null ? "" : ",\"webhookUrl\":\"" + webhookUrl + "\"")))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         String id = parse(created).at("/merchant/id").asString();
@@ -69,7 +74,8 @@ public abstract class IntegrationTest {
                         .content("{\"environment\":\"" + environment + "\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return new TestMerchant(id, code, parse(issued).at("/key").asString());
+        return new TestMerchant(id, code, parse(issued).at("/key").asString(),
+                parse(created).at("/webhookSecret").asString());
     }
 
     protected String issueApiKey(String merchantId, String environment) throws Exception {

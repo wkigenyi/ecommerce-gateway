@@ -83,6 +83,44 @@ the outcome (after `MOCK_COMPLETION_DELAY`, default 3s):
 | 5 | Insufficient funds → `FAILED` |
 | other | Customer approves → `SUCCESSFUL` |
 
+## Webhooks (results pushed to merchants)
+
+When a payment reaches `SUCCESSFUL`, `FAILED` or `EXPIRED`, the gateway POSTs to the payment's `callbackUrl`
+(if given) or the merchant's `webhookUrl`:
+
+```http
+POST /your/webhook HTTP/1.1
+Content-Type: application/json
+X-Webhook-Id: 01a1fdd0-70a2-7d8b-b6ae-52f27362f1a0
+X-Webhook-Event: payment.succeeded
+X-Signature: t=1795260854,v1=5f2c...e9
+
+{"id":"01a1fdd0-...","type":"payment.succeeded","createdAt":"...","environment":"TEST",
+ "data":{ ...same as GET /api/v1/payments/{id}... }}
+```
+
+Event types: `payment.succeeded`, `payment.failed`, `payment.expired`, `webhook.test`. A payment that
+expired and later completes at the provider sends a second event (`payment.succeeded` / `payment.failed`).
+
+**Verify every webhook** before trusting it:
+
+1. Split `X-Signature` into `t` and `v1`.
+2. Compute `HMAC-SHA256(webhookSecret, t + "." + rawRequestBody)` as lowercase hex.
+3. Compare to `v1` in constant time, and reject if `t` is more than 5 minutes from now.
+4. De-duplicate on `X-Webhook-Id`: delivery is at-least-once.
+
+```java
+// Java reference (the gateway's own implementation: WebhookSigner.verify)
+boolean ok = WebhookSigner.verify(signatureHeader, webhookSecret, rawBody, Instant.now().getEpochSecond(), 300);
+```
+
+Respond with any `2xx` within 10 seconds. Anything else (or a timeout) is retried after 1m, 5m, 30m, 2h, 6h
+and 12h; after that the delivery is `DEAD`.
+
+- Send yourself a test event: `POST /api/v1/webhooks/test` (merchant API key).
+- Admin: `GET /api/admin/webhooks?status=DEAD|PENDING|DELIVERED&merchantId=&paymentId=`,
+  `GET /api/admin/webhooks/{id}`, `POST /api/admin/webhooks/{id}/replay`.
+
 ## Configuration
 
 All settings are environment variables; see [.env.example](.env.example). In production you must set

@@ -63,6 +63,9 @@ gateway:
     read-timeout: 10s
     # Delay before each retry attempt; after the last one the delivery is DEAD.
     retry-schedule: 1m,5m,30m,2h,6h,12h
+    lease: 2m
+    poll-interval: 5s
+    batch-size: 50
   providers:
     mock:
       enabled: ${MOCK_PROVIDER_ENABLED:false}

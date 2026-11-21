@@ -10,3 +10,8 @@ gateway:
     mock:
       enabled: true
       completion-delay: 300ms
+  webhooks:
+    connect-timeout: 1s
+    read-timeout: 2s
+    retry-schedule: 100ms,100ms
+    lease: 5s
