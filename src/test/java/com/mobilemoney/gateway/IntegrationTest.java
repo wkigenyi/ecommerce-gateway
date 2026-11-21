@@ -1,6 +1,8 @@
 package com.mobilemoney.gateway;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
 
@@ -8,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -41,5 +44,40 @@ public abstract class IntegrationTest {
 
     protected JsonNode parse(String body) {
         return json.readTree(body);
+    }
+
+    /** A merchant created through the admin API, with one API key. */
+    protected record TestMerchant(String id, String code, String apiKey) {
+        public String bearer() {
+            return "Bearer " + apiKey;
+        }
+    }
+
+    protected TestMerchant newMerchant(String accountMode, String environment) throws Exception {
+        String code = uniqueCode("m");
+        String created = mvc.perform(post("/api/admin/merchants").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"code":"%s","name":"Merchant %s","accountMode":"%s",
+                                 "webhookUrl":"https://merchant.example/hooks"}
+                                """.formatted(code, code, accountMode)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String id = parse(created).at("/merchant/id").asString();
+        String issued = mvc.perform(post("/api/admin/merchants/{id}/api-keys", id).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"environment\":\"" + environment + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return new TestMerchant(id, code, parse(issued).at("/key").asString());
+    }
+
+    protected String issueApiKey(String merchantId, String environment) throws Exception {
+        String issued = mvc.perform(post("/api/admin/merchants/{id}/api-keys", merchantId).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"environment\":\"" + environment + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return parse(issued).at("/key").asString();
     }
 }

@@ -55,6 +55,9 @@ gateway:
     pending-timeout: ${PAYMENT_PENDING_TIMEOUT:15m}
     # Reconciliation re-checks PENDING payments older than this.
     recheck-after: ${PAYMENT_RECHECK_AFTER:2m}
+    currency: UGX
+    min-amount: ${PAYMENT_MIN_AMOUNT:500}
+    max-amount: ${PAYMENT_MAX_AMOUNT:5000000}
   webhooks:
     connect-timeout: 5s
     read-timeout: 10s
@@ -63,6 +66,8 @@ gateway:
   providers:
     mock:
       enabled: ${MOCK_PROVIDER_ENABLED:false}
+      # How long the simulated customer takes to approve/decline on their phone.
+      completion-delay: ${MOCK_COMPLETION_DELAY:3s}
     mtn:
       enabled: ${MTN_ENABLED:false}
       base-url: ${MTN_BASE_URL:https://sandbox.momodeveloper.mtn.com}

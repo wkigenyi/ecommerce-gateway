@@ -19,7 +19,11 @@ public record GatewayProperties(
 
     public record Payments(
             @DefaultValue("15m") Duration pendingTimeout,
-            @DefaultValue("2m") Duration recheckAfter) {}
+            @DefaultValue("2m") Duration recheckAfter,
+            @DefaultValue("UGX") String currency,
+            /* Per-transaction limits in UGX; merchant maxAmount can only lower the max. */
+            @DefaultValue("500") long minAmount,
+            @DefaultValue("5000000") long maxAmount) {}
 
     public record Webhooks(
             @DefaultValue("5s") Duration connectTimeout,
@@ -28,7 +32,10 @@ public record GatewayProperties(
 
     public record Providers(Mock mock, Mtn mtn, Airtel airtel) {}
 
-    public record Mock(@DefaultValue("false") boolean enabled) {}
+    /** Simulator used for TEST-environment payments when enabled. See MockProvider for scripted numbers. */
+    public record Mock(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("3s") Duration completionDelay) {}
 
     public record Mtn(
             @DefaultValue("false") boolean enabled,

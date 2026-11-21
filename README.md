@@ -48,6 +48,41 @@ curl -u admin:admin123 -X PUT -H 'Content-Type: application/json' \
 Other admin endpoints: `GET/PATCH /api/admin/merchants/{id}`, `POST /api/admin/merchants/{id}/webhook-secret`
 (rotate), `DELETE /api/admin/merchants/{id}/api-keys/{keyId}` (revoke), `POST/GET/PATCH /api/admin/users`.
 
+## Requesting a payment (merchant API)
+
+```bash
+curl -H 'Authorization: Bearer mk_test_...' -H 'Idempotency-Key: order-1001-attempt-1' \
+  -H 'Content-Type: application/json' \
+  -d '{"amount":15000,"msisdn":"0772123456","merchantReference":"order-1001","description":"Order 1001"}' \
+  http://localhost:8080/api/v1/payments
+# -> 202 {"id":"...","status":"PENDING",...}
+
+curl -H 'Authorization: Bearer mk_test_...' http://localhost:8080/api/v1/payments/{id}
+curl -H 'Authorization: Bearer mk_test_...' 'http://localhost:8080/api/v1/payments?merchantReference=order-1001'
+```
+
+- `amount` is whole UGX (default limits 500 to 5,000,000; a merchant `maxAmount` can lower the maximum).
+- `provider` (`MTN` / `AIRTEL`) is optional; it is detected from the number prefix.
+- Retrying with the same `Idempotency-Key` and body returns the original payment (`Idempotent-Replayed: true`).
+  The same key with a different body is `409 IDEMPOTENCY_CONFLICT`; a reused `merchantReference` is
+  `409 DUPLICATE_REFERENCE`.
+- Statuses: `PENDING` → `SUCCESSFUL` | `FAILED` | `EXPIRED`. `EXPIRED` means the gateway stopped waiting; if the
+  provider later reports a final result, that result replaces it.
+
+### Test numbers (TEST keys, mock provider)
+
+When the mock provider is enabled, TEST-key payments are simulated. The last digit of the number decides
+the outcome (after `MOCK_COMPLETION_DELAY`, default 3s):
+
+| Last digit | Outcome |
+|---|---|
+| 1 | Customer declines → `FAILED` |
+| 2 | Customer never responds → stays `PENDING` until expired |
+| 3 | Rejected at initiation (unknown account) → `FAILED` immediately |
+| 4 | Initiation times out but payment succeeds, no callback → resolved by a status check |
+| 5 | Insufficient funds → `FAILED` |
+| other | Customer approves → `SUCCESSFUL` |
+
 ## Configuration
 
 All settings are environment variables; see [.env.example](.env.example). In production you must set

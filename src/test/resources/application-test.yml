@@ -4,6 +4,9 @@ gateway:
     password: test-admin-pass
   scheduling:
     enabled: false
+  payments:
+    recheck-after: 2s
   providers:
     mock:
       enabled: true
+      completion-delay: 300ms
