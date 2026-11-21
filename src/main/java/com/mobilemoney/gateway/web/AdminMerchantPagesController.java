@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.ledger.LedgerService;
@@ -44,10 +45,11 @@ class AdminMerchantPagesController {
     private final LedgerService ledger;
     private final DashboardQueries queries;
     private final Fmt fmt;
+    private final GatewayProperties props;
 
     AdminMerchantPagesController(MerchantService merchants, ApiKeyService apiKeys,
                                  ProviderCredentialService credentials, UserService users, LedgerService ledger,
-                                 DashboardQueries queries, Fmt fmt) {
+                                 DashboardQueries queries, Fmt fmt, GatewayProperties props) {
         this.merchants = merchants;
         this.apiKeys = apiKeys;
         this.credentials = credentials;
@@ -55,6 +57,7 @@ class AdminMerchantPagesController {
         this.ledger = ledger;
         this.queries = queries;
         this.fmt = fmt;
+        this.props = props;
     }
 
     @GetMapping
@@ -94,6 +97,7 @@ class AdminMerchantPagesController {
     String detail(@PathVariable UUID id, Model model, HttpServletRequest req) {
         Merchant m = merchants.get(id);
         model.addAttribute("merchant", m);
+        model.addAttribute("defaultRateLimit", props.rateLimits() == null ? 600 : props.rateLimits().merchantApiPerMinute());
         model.addAttribute("keys", apiKeys.list(id));
         model.addAttribute("keysBase", "/admin/merchants/" + id + "/api-keys");
         model.addAttribute("credentials", credentials.list(id));
@@ -108,11 +112,12 @@ class AdminMerchantPagesController {
     @PostMapping("/{id}")
     String update(@PathVariable UUID id, @RequestParam String name, @RequestParam AccountMode accountMode,
                   @RequestParam MerchantStatus status, @RequestParam(defaultValue = "") String webhookUrl,
-                  @RequestParam(required = false) String maxAmount, RedirectAttributes flash) {
+                  @RequestParam(required = false) String maxAmount,
+                  @RequestParam(required = false) String rateLimitPerMinute, RedirectAttributes flash) {
         try {
-            // Blank webhook URL / max amount clear the setting (the service treats "" and 0 as "clear").
+            // Blank fields clear the setting (the service treats "" and 0 as "clear / use the default").
             merchants.update(id, new MerchantService.UpdateCommand(name, accountMode, webhookUrl,
-                    parseAmount(maxAmount, 0L), status));
+                    parseAmount(maxAmount, 0L), status, parseRateLimit(rateLimitPerMinute)));
             flash.addFlashAttribute("success", "Merchant updated.");
         } catch (ApiException e) {
             if (e.code() == ErrorCode.NOT_FOUND) {
@@ -190,13 +195,25 @@ class AdminMerchantPagesController {
     }
 
     private static Long parseAmount(String raw, Long blankValue) {
+        return parseWhole(raw, blankValue, "Max amount");
+    }
+
+    private static Integer parseRateLimit(String raw) {
+        Long v = parseWhole(raw, 0L, "Rate limit");
+        if (v > Integer.MAX_VALUE) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Rate limit is too large");
+        }
+        return v.intValue();
+    }
+
+    private static Long parseWhole(String raw, Long blankValue, String label) {
         if (raw == null || raw.isBlank()) {
             return blankValue;
         }
         try {
             return Long.parseLong(raw.strip().replace(",", ""));
         } catch (NumberFormatException e) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Max amount must be a whole number");
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, label + " must be a whole number");
         }
     }
 

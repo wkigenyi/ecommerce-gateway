@@ -22,13 +22,15 @@ public class UserService implements UserDetailsService {
     private final AppUserRepository users;
     private final MerchantRepository merchants;
     private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptService loginAttempts;
     private final Clock clock;
 
     public UserService(AppUserRepository users, MerchantRepository merchants, PasswordEncoder passwordEncoder,
-                       Clock clock) {
+                       LoginAttemptService loginAttempts, Clock clock) {
         this.users = users;
         this.merchants = merchants;
         this.passwordEncoder = passwordEncoder;
+        this.loginAttempts = loginAttempts;
         this.clock = clock;
     }
 
@@ -36,7 +38,7 @@ public class UserService implements UserDetailsService {
     @Transactional(readOnly = true)
     public AppUserDetails loadUserByUsername(String username) {
         return users.findByUsernameIgnoreCase(username)
-                .map(AppUserDetails::of)
+                .map(u -> AppUserDetails.of(u, loginAttempts.isLocked(u.getUsername())))
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
     }
 
@@ -62,10 +64,14 @@ public class UserService implements UserDetailsService {
         return users.save(new AppUser(name, passwordEncoder.encode(password), role, merchantId, clock.instant()));
     }
 
+    /** Enabling a user also lifts any failed-login lockout. */
     @Transactional
     public AppUser setEnabled(UUID userId, boolean enabled) {
         AppUser u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
         u.setEnabled(enabled);
+        if (enabled) {
+            loginAttempts.unlock(u.getUsername());
+        }
         return u;
     }
 

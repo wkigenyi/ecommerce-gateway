@@ -43,9 +43,15 @@
             <label for="webhookUrl">Webhook URL</label>
             <input type="url" id="webhookUrl" name="webhookUrl" th:value="${m.webhookUrl}" placeholder="Not set">
           </div>
-          <div class="span-2">
+          <div>
             <label for="maxAmount">Max amount per payment (UGX)</label>
             <input type="text" id="maxAmount" name="maxAmount" inputmode="numeric" th:value="${m.maxAmount}" placeholder="Platform limit">
+          </div>
+          <div>
+            <label for="rateLimitPerMinute">API requests per minute</label>
+            <input type="text" id="rateLimitPerMinute" name="rateLimitPerMinute" inputmode="numeric"
+                   th:value="${m.rateLimitPerMinute}" th:placeholder="'Default (' + ${defaultRateLimit} + ')'">
+            <div class="hint">Leave empty for the platform default.</div>
           </div>
         </div>
         <div class="form-actions"><button class="btn primary" type="submit">Save settings</button></div>

@@ -164,7 +164,7 @@ class PortalController {
     String updateWebhookUrl(@AuthenticationPrincipal AppUserDetails user,
                             @RequestParam(defaultValue = "") String webhookUrl, RedirectAttributes flash) {
         try {
-            merchants.update(merchantId(user), new MerchantService.UpdateCommand(null, null, webhookUrl, null, null));
+            merchants.update(merchantId(user), MerchantService.UpdateCommand.webhookUrl(webhookUrl));
             flash.addFlashAttribute("success", webhookUrl.isBlank() ? "Webhook URL removed." : "Webhook URL saved.");
         } catch (ApiException e) {
             if (e.code() == ErrorCode.NOT_FOUND) {

@@ -32,8 +32,19 @@ public class MerchantService {
 
     public record CreateCommand(String code, String name, AccountMode accountMode, String webhookUrl, Long maxAmount) {}
 
+    /** Null fields are left unchanged. {@code rateLimitPerMinute} 0 resets to the platform default. */
     public record UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
-                                MerchantStatus status) {}
+                                MerchantStatus status, Integer rateLimitPerMinute) {
+
+        public UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
+                             MerchantStatus status) {
+            this(name, accountMode, webhookUrl, maxAmount, status, null);
+        }
+
+        public static UpdateCommand webhookUrl(String webhookUrl) {
+            return new UpdateCommand(null, null, webhookUrl, null, null, null);
+        }
+    }
 
     /** The webhook secret is returned in plaintext exactly once, at creation or rotation. */
     public record WithSecret(Merchant merchant, String webhookSecret) {}
@@ -78,6 +89,13 @@ public class MerchantService {
         }
         if (cmd.status() != null) {
             m.setStatus(cmd.status());
+        }
+        if (cmd.rateLimitPerMinute() != null) {
+            if (cmd.rateLimitPerMinute() < 0 || cmd.rateLimitPerMinute() > 100_000) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                        "rateLimitPerMinute must be between 1 and 100000 (0 resets to the default)");
+            }
+            m.setRateLimitPerMinute(cmd.rateLimitPerMinute() == 0 ? null : cmd.rateLimitPerMinute());
         }
         m.touch(clock.instant());
         return m;

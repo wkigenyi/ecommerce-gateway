@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.merchant.MerchantRepository;
 import com.mobilemoney.gateway.merchant.MerchantService;
 
@@ -39,10 +40,13 @@ public class WebhookDispatcher {
     private final MerchantService merchantService;
     private final GatewayProperties.Webhooks config;
     private final Clock clock;
+    private final GatewayMetrics metrics;
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
 
     public WebhookDispatcher(WebhookOutbox outbox, WebhookSender sender, MerchantRepository merchants,
-                             MerchantService merchantService, GatewayProperties props, Clock clock) {
+                             MerchantService merchantService, GatewayProperties props, Clock clock,
+                             GatewayMetrics metrics) {
+        this.metrics = metrics;
         this.outbox = outbox;
         this.sender = sender;
         this.merchants = merchants;
@@ -93,11 +97,14 @@ public class WebhookDispatcher {
             return;
         }
         String secret = merchants.findById(d.merchantId()).map(merchantService::webhookSecret).orElse(null);
+        long started = System.nanoTime();
         WebhookSender.Result result = secret == null
                 ? new WebhookSender.Result(false, null, "Merchant has no webhook secret")
                 : sender.send(d, secret);
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
         Instant now = clock.instant();
         if (result.delivered()) {
+            metrics.webhookAttempt("delivered", took);
             outbox.markDelivered(id, result.statusCode(), now);
             log.info("Webhook {} {} delivered to {} (HTTP {})", d.eventType(), id, d.targetUrl(), result.statusCode());
             return;
@@ -106,6 +113,7 @@ public class WebhookDispatcher {
         List<Duration> schedule = config.retrySchedule();
         Instant next = attemptNumber <= schedule.size() ? now.plus(schedule.get(attemptNumber - 1)) : null;
         outbox.markFailed(id, result.statusCode(), result.error(), next, now);
+        metrics.webhookAttempt(next == null ? "dead" : "retry", took);
         if (next == null) {
             log.warn("Webhook {} {} to {} is DEAD after {} attempts: {}", d.eventType(), id, d.targetUrl(),
                     attemptNumber, result.error());

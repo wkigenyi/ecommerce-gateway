@@ -43,6 +43,10 @@ public class Merchant {
     @Column(name = "max_amount")
     private Long maxAmount;
 
+    /** Merchant API requests per minute; null means the platform default. */
+    @Column(name = "rate_limit_per_minute")
+    private Integer rateLimitPerMinute;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -84,6 +88,8 @@ public class Merchant {
     public void setWebhookSecretEnc(String webhookSecretEnc) { this.webhookSecretEnc = webhookSecretEnc; }
     public Long getMaxAmount() { return maxAmount; }
     public void setMaxAmount(Long maxAmount) { this.maxAmount = maxAmount; }
+    public Integer getRateLimitPerMinute() { return rateLimitPerMinute; }
+    public void setRateLimitPerMinute(Integer rateLimitPerMinute) { this.rateLimitPerMinute = rateLimitPerMinute; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public long getVersion() { return version; }

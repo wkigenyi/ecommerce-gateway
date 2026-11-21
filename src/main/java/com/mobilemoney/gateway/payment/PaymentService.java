@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
@@ -50,10 +51,11 @@ public class PaymentService {
     private final TransactionTemplate tx;
     private final GatewayProperties props;
     private final Clock clock;
+    private final GatewayMetrics metrics;
 
     public PaymentService(PaymentRepository payments, MerchantService merchants, NetworkRouter router,
                           ProviderSelector selector, PaymentStatusService status, PaymentEventRecorder events,
-                          TransactionTemplate tx, GatewayProperties props, Clock clock) {
+                          TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics) {
         this.payments = payments;
         this.merchants = merchants;
         this.router = router;
@@ -63,6 +65,7 @@ public class PaymentService {
         this.tx = tx;
         this.props = props;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     public Created create(MerchantPrincipal principal, String idempotencyKey, CreateCommand cmd) {
@@ -120,6 +123,8 @@ public class PaymentService {
                     .orElseThrow(() -> new ApiException(ErrorCode.DUPLICATE_REFERENCE,
                             "A payment with merchantReference '" + reference + "' already exists"));
         }
+
+        metrics.paymentCreated(network, principal.environment(), selection.simulated());
 
         // 4. Call the provider (no transaction held, no automatic retry).
         ProviderRequest request = new ProviderRequest(payment.getId(), payment.getProviderRef(), network,

@@ -36,13 +36,18 @@ public final class AdminDtos {
             AccountMode accountMode,
             @Size(max = 1024) String webhookUrl,
             @PositiveOrZero Long maxAmount,
-            MerchantStatus status) {}
+            MerchantStatus status,
+            /* Requests per minute; 0 resets to the platform default. */
+            @PositiveOrZero Integer rateLimitPerMinute) {}
 
+    /** {@code rateLimitPerMinute} is null when the merchant uses the platform default. */
     public record MerchantResponse(UUID id, String code, String name, MerchantStatus status, AccountMode accountMode,
-                                   String webhookUrl, Long maxAmount, Instant createdAt, Instant updatedAt) {
+                                   String webhookUrl, Long maxAmount, Integer rateLimitPerMinute, Instant createdAt,
+                                   Instant updatedAt) {
         static MerchantResponse of(Merchant m) {
             return new MerchantResponse(m.getId(), m.getCode(), m.getName(), m.getStatus(), m.getAccountMode(),
-                    m.getWebhookUrl(), m.getMaxAmount(), m.getCreatedAt(), m.getUpdatedAt());
+                    m.getWebhookUrl(), m.getMaxAmount(), m.getRateLimitPerMinute(), m.getCreatedAt(),
+                    m.getUpdatedAt());
         }
     }
 

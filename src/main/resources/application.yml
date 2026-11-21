@@ -36,6 +36,25 @@ management:
     health:
       probes:
         enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
+
+logging:
+  structured:
+    format:
+      # LOG_FORMAT=ecs (or logstash, gelf) switches the console to one JSON object per line. Recommended in
+      # production: every string value then also passes through the PII masker below.
+      console: ${LOG_FORMAT:}
+    json:
+      customizer: com.mobilemoney.gateway.common.logging.PiiMaskingJsonCustomizer
+  pattern:
+    # Plain-text logs (development): include the request id and merchant code from the MDC.
+    correlation: "[%X{requestId:-},%X{merchant:-}] "
 
 springdoc:
   swagger-ui:
@@ -106,3 +125,14 @@ gateway:
   dashboard:
     # Timestamps are stored in UTC and shown in this zone.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}
+  rate-limits:
+    enabled: ${RATE_LIMITS_ENABLED:true}
+    # Merchant API requests per minute per merchant (a merchant's own limit, set by an admin, takes precedence).
+    merchant-api-per-minute: ${RATE_LIMIT_MERCHANT_API_PER_MINUTE:600}
+    # Provider callbacks per minute per client IP.
+    callbacks-per-minute: ${RATE_LIMIT_CALLBACKS_PER_MINUTE:300}
+  security:
+    max-failed-logins: ${MAX_FAILED_LOGINS:5}
+    lockout-duration: ${LOGIN_LOCKOUT_DURATION:15m}
+    # Optional: lets Prometheus scrape /actuator/prometheus with "Authorization: Bearer <token>".
+    metrics-scrape-token: ${METRICS_SCRAPE_TOKEN:}

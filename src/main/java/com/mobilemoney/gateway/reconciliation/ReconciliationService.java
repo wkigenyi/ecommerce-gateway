@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.payment.Payment;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.payment.PaymentStatusService;
@@ -43,9 +44,11 @@ public class ReconciliationService {
     private final PaymentStatusService status;
     private final GatewayProperties props;
     private final Clock clock;
+    private final GatewayMetrics metrics;
 
     public ReconciliationService(JdbcClient jdbc, PaymentStatusService status, GatewayProperties props,
-                                 Clock clock) {
+                                 Clock clock, GatewayMetrics metrics) {
+        this.metrics = metrics;
         this.jdbc = jdbc;
         this.status = status;
         this.props = props;
@@ -85,6 +88,7 @@ public class ReconciliationService {
             Thread.currentThread().interrupt();
         }
         RunResult result = new RunResult(due.size(), resolved, expired, errors);
+        metrics.reconciliationRun(result.checked(), result.resolved(), result.expired(), result.errors());
         log.info("Reconciliation: {} checked, {} resolved, {} expired, {} errors", result.checked(),
                 result.resolved(), result.expired(), result.errors());
         return result;

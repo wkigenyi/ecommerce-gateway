@@ -16,10 +16,31 @@ public record GatewayProperties(
         Webhooks webhooks,
         Reconciliation reconciliation,
         Providers providers,
-        Dashboard dashboard) {
+        Dashboard dashboard,
+        RateLimits rateLimits,
+        Security security) {
 
     /** Dashboard display settings. Timestamps are stored in UTC and shown in this zone. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
+
+    /**
+     * Request limits, per gateway instance (token buckets in memory): with N instances behind a load balancer
+     * the effective limit is up to N times higher.
+     */
+    public record RateLimits(
+            @DefaultValue("true") boolean enabled,
+            /* Merchant API requests per minute per merchant (all of its keys together), unless the merchant has
+               its own limit. */
+            @DefaultValue("600") int merchantApiPerMinute,
+            /* Provider callbacks per minute per client IP. Each callback triggers a status query to the provider. */
+            @DefaultValue("300") int callbacksPerMinute) {}
+
+    public record Security(
+            /* Failed logins (dashboard or admin API) before a username is locked. */
+            @DefaultValue("5") int maxFailedLogins,
+            @DefaultValue("15m") Duration lockoutDuration,
+            /* Optional bearer token for Prometheus to scrape /actuator/prometheus without admin credentials. */
+            String metricsScrapeToken) {}
 
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 

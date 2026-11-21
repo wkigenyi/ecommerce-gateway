@@ -161,7 +161,8 @@ public class PaymentStatusService {
         events.stateChange(p.getId(), from, target, detail);
         log.info("Payment {} {} -> {}", p.getId(), from, target);
         if (target.isFinal()) {
-            publisher.publishEvent(new PaymentFinalized(p.getId(), p.getMerchantId(), from, target));
+            publisher.publishEvent(new PaymentFinalized(p.getId(), p.getMerchantId(), from, target,
+                    p.getProvider(), p.getEnvironment(), p.isSimulated(), p.getCreatedAt(), now));
         }
     }
 

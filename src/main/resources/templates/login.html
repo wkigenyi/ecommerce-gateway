@@ -14,7 +14,7 @@
         <span class="brand-mark" aria-hidden="true">MM</span>
         <span>Mobile money gateway <small>Operations and merchant portal</small></span>
       </div>
-      <div class="alert bad" th:if="${param.error != null}">Wrong username or password, or the account is disabled.</div>
+      <div class="alert bad" th:if="${param.error != null}">Wrong username or password, or the account is disabled. After repeated failures an account is locked for a few minutes.</div>
       <div class="alert ok" th:if="${param.logout != null}">You have been signed out.</div>
       <form th:action="@{/login}" method="post">
         <div class="field">

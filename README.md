@@ -5,6 +5,9 @@ through a single API, and notifies them of the outcome via signed webhooks and a
 
 Java 25 · Spring Boot 4.2 · PostgreSQL · Flyway
 
+**Integrating as a merchant?** Read the [merchant integration guide](docs/merchant-integration.md). This README
+is for people running the gateway.
+
 ## Local development
 
 ```bash
@@ -248,6 +251,79 @@ Notes:
 - Times are shown in `DASHBOARD_ZONE` (default `Africa/Kampala`). The reconciliation report uses UTC days.
 - Dashboard pages send a strict Content-Security-Policy (same-origin scripts and styles only). htmx is
   vendored at `static/js/htmx.min.js` (2.0.4).
+
+## Operations
+
+### Rate limits and login protection
+
+- **Merchant API:** `RATE_LIMIT_MERCHANT_API_PER_MINUTE` (600) per merchant, across all its keys. Token
+  bucket: bursts up to the limit, then the limit / 60 per second. Override it per merchant on the dashboard or
+  with `PATCH /api/admin/merchants/{id} {"rateLimitPerMinute": 1200}` (`0` resets to the default). Responses
+  carry `RateLimit-Limit` / `RateLimit-Remaining`; refusals are `429 RATE_LIMITED` with `Retry-After`.
+- **Provider callbacks:** `RATE_LIMIT_CALLBACKS_PER_MINUTE` (300) per client IP, because each callback makes
+  the gateway query the provider.
+- **Logins:** after `MAX_FAILED_LOGINS` (5) failures within 15 minutes, a username is locked for
+  `LOGIN_LOCKOUT_DURATION` (15m), on the dashboard and the admin API alike. While it is locked, the correct
+  password is refused as well. Re-enabling the user on the Users page lifts the lock.
+- Limits and lockouts are kept **in memory, per instance**. With N instances behind a load balancer, a
+  merchant can get up to N × its limit. Put an edge limit in the load balancer or WAF too.
+- Behind a reverse proxy, client IPs come from `X-Forwarded-For`
+  (`server.forward-headers-strategy=framework`). Only expose the gateway through a proxy that sets this header,
+  otherwise clients can spoof their IP.
+
+### Metrics
+
+Prometheus format at `/actuator/prometheus`, with either admin HTTP Basic or
+`Authorization: Bearer $METRICS_SCRAPE_TOKEN`. The scrape token only opens that endpoint. `/actuator/health`
+(with `/liveness` and `/readiness`) and `/actuator/info` are public. Everything else under `/actuator` needs
+an admin.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: mobile-money-gateway
+    metrics_path: /actuator/prometheus
+    authorization: { credentials: "<METRICS_SCRAPE_TOKEN>" }
+    static_configs: [{ targets: ["gateway:8080"] }]
+```
+
+| Metric | Tags | Watch for |
+|---|---|---|
+| `gateway_payments_requested_total` | provider, environment, simulated | Traffic |
+| `gateway_payments_completed_total` | status, provider, environment, late | Falling success ratio per provider |
+| `gateway_payments_time_to_final_seconds` | status, provider | Slow approvals (histogram) |
+| `gateway_payments_unresolved` | | Growth: callbacks or reconciliation not keeping up |
+| `gateway_webhooks_attempts_seconds_count` | outcome (delivered, retry, dead) | Rising `dead` |
+| `gateway_webhooks_backlog` | status (PENDING, DEAD) | Growing backlog |
+| `gateway_reconciliation_payments_total` | outcome (checked, resolved, expired, error) | `error` |
+| `gateway_ratelimit_rejected_total` | limiter (merchant-api, callbacks) | Abuse, or a merchant needing a higher limit |
+| `gateway_auth_login_failures_total` | locked | Brute force |
+| `http_client_requests_seconds` | client_name, uri, status, outcome | Provider latency and errors |
+| `http_server_requests_seconds` | uri, status | API latency and errors |
+
+Labels never contain merchant ids, references or phone numbers.
+
+### Logs
+
+- Every request gets an id: the caller's `X-Request-Id` if it is well-formed, otherwise a generated one. It is
+  returned in the response and logged with each line, along with the merchant code on merchant API requests.
+- Set `LOG_FORMAT=ecs` (or `logstash`, `gelf`) for one JSON object per line. Do this in production: in
+  JSON mode every string (message, MDC, stack trace) also goes through a masker that replaces phone numbers
+  (`256772***456`), `mk_…` / `whsec_…` keys, bearer tokens and secret-like fields (`apiKey`, `client_secret`,
+  `password`, …).
+- The code itself only logs masked numbers (`Msisdn.toString()`) and credentials without their secrets. The
+  masker is the safety net for provider error bodies and exception messages. The payment audit trail
+  (`payment_events`) also stores masked data only.
+
+### Production checklist
+
+- `ENCRYPTION_KEY` set (`openssl rand -base64 32`), backed up and stable: it decrypts stored secrets.
+- `ADMIN_PASSWORD` used for the first start only. Then change the password in the dashboard and unset it.
+- `PUBLIC_BASE_URL` is the HTTPS address that MTN and Airtel call back. TLS is terminated at the proxy.
+- `LOG_FORMAT=ecs`, `METRICS_SCRAPE_TOKEN` set, and alerts on the metrics above.
+- Postgres backups. `payment_events` and `webhook_outbox` grow steadily, so plan retention.
+- Provider production credentials, `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX`,
+  `MOCK_PROVIDER_ENABLED=false`.
 
 ## Configuration
 

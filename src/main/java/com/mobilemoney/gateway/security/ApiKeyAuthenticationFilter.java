@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContext;
@@ -18,16 +19,23 @@ import tools.jackson.databind.json.JsonMapper;
 
 import com.mobilemoney.gateway.merchant.ApiKeyService;
 
-/** Authenticates {@code Authorization: Bearer mk_...} on the merchant API. */
+/**
+ * Authenticates {@code Authorization: Bearer mk_...} on the merchant API, then applies the merchant's rate
+ * limit. The merchant code is added to the logging MDC for the rest of the request.
+ */
 class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
+
+    static final String MDC_MERCHANT = "merchant";
 
     private static final String BEARER = "Bearer ";
 
     private final ApiKeyService apiKeys;
+    private final RequestRateLimits rateLimits;
     private final JsonMapper json;
 
-    ApiKeyAuthenticationFilter(ApiKeyService apiKeys, JsonMapper json) {
+    ApiKeyAuthenticationFilter(ApiKeyService apiKeys, RequestRateLimits rateLimits, JsonMapper json) {
         this.apiKeys = apiKeys;
+        this.rateLimits = rateLimits;
         this.json = json;
     }
 
@@ -52,16 +60,24 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                     "Merchant account is suspended");
             return;
         }
-        var key = auth.get().key();
-        MerchantPrincipal principal = new MerchantPrincipal(merchant.getId(), merchant.getCode(),
-                merchant.getAccountMode(), key.getEnvironment(), key.getId());
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(new MerchantApiAuthentication(principal));
-        SecurityContextHolder.setContext(context);
+        MDC.put(MDC_MERCHANT, merchant.getCode());
         try {
-            chain.doFilter(request, response);
+            if (!rateLimits.allowMerchantApi(merchant, response)) {
+                return;
+            }
+            var key = auth.get().key();
+            MerchantPrincipal principal = new MerchantPrincipal(merchant.getId(), merchant.getCode(),
+                    merchant.getAccountMode(), key.getEnvironment(), key.getId());
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(new MerchantApiAuthentication(principal));
+            SecurityContextHolder.setContext(context);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
         } finally {
-            SecurityContextHolder.clearContext();
+            MDC.remove(MDC_MERCHANT);
         }
     }
 }

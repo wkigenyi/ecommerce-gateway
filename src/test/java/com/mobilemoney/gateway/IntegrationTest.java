@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Base class: full application against a Testcontainers Postgres (shared across test classes). */
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureMetrics // real Prometheus registry, as in production (tests disable exporters by default)
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
 public abstract class IntegrationTest {

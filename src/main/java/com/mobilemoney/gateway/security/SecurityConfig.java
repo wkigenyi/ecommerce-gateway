@@ -20,14 +20,17 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.merchant.ApiKeyService;
 
 /**
- * Four filter chains:
+ * Five filter chains:
  * <ol>
  *   <li>{@code /api/v1/**} - merchant API, stateless, API-key bearer auth</li>
  *   <li>{@code /api/admin/**} - admin API, stateless, HTTP Basic (ADMIN role)</li>
- *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider)</li>
+ *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider),
+ *       rate limited per client IP</li>
+ *   <li>{@code /actuator/**} - health and info public; Prometheus with HTTP Basic (ADMIN) or a scrape token</li>
  *   <li>everything else - dashboard with form login and CSRF protection</li>
  * </ol>
  */
@@ -41,13 +44,15 @@ public class SecurityConfig {
 
     @Bean
     @Order(1)
-    SecurityFilterChain merchantApi(HttpSecurity http, ApiKeyService apiKeys, JsonMapper json) throws Exception {
+    SecurityFilterChain merchantApi(HttpSecurity http, ApiKeyService apiKeys, RequestRateLimits rateLimits,
+                                    JsonMapper json) throws Exception {
         return http
                 .securityMatcher("/api/v1/**")
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(r -> r.disable())
-                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeys, json), BasicAuthenticationFilter.class)
+                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeys, rateLimits, json),
+                        BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a.anyRequest().hasRole("MERCHANT_API"))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(jsonEntryPoint(json,
@@ -77,13 +82,39 @@ public class SecurityConfig {
 
     @Bean
     @Order(3)
-    SecurityFilterChain providerCallbacks(HttpSecurity http) throws Exception {
+    SecurityFilterChain providerCallbacks(HttpSecurity http, RequestRateLimits rateLimits) throws Exception {
         return http
                 .securityMatcher("/callbacks/**")
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(r -> r.disable())
+                .addFilterBefore(new CallbackRateLimitFilter(rateLimits), BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(4)
+    SecurityFilterChain actuator(HttpSecurity http, GatewayProperties props, JsonMapper json) throws Exception {
+        AuthenticationEntryPoint entryPoint = (req, res, ex) -> {
+            res.setHeader("WWW-Authenticate", "Basic realm=\"actuator\"");
+            ProblemResponses.write(res, json, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                    "Admin credentials or the metrics scrape token required");
+        };
+        String scrapeToken = props.security() == null ? null : props.security().metricsScrapeToken();
+        return http
+                .securityMatcher("/actuator/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .addFilterBefore(new MetricsScrapeTokenFilter(scrapeToken), BasicAuthenticationFilter.class)
+                .httpBasic(b -> b.authenticationEntryPoint(entryPoint))
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/prometheus").hasAnyRole("ADMIN", MetricsScrapeTokenFilter.ROLE)
+                        .anyRequest().hasRole("ADMIN"))
+                .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(jsonAccessDenied(json)))
                 .build();
     }
 
@@ -95,7 +126,7 @@ public class SecurityConfig {
             + "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
     @Bean
-    @Order(4)
+    @Order(5)
     SecurityFilterChain dashboard(HttpSecurity http) throws Exception {
         RequestMatcher dashboardPages = new OrRequestMatcher(
                 PathPatternRequestMatcher.pathPattern("/"),
@@ -105,10 +136,8 @@ public class SecurityConfig {
                 PathPatternRequestMatcher.pathPattern("/portal/**"));
         return http
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/actuator/health/**", "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/login", "/error", "/css/**", "/js/**", "/favicon.ico").permitAll()
-                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/portal/**").hasRole("MERCHANT")
                         .anyRequest().authenticated())
