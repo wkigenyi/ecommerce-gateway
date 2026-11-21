@@ -1,0 +1,86 @@
+package com.mobilemoney.gateway.user;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.common.error.ErrorCode;
+import com.mobilemoney.gateway.merchant.MerchantRepository;
+
+@Service
+public class UserService implements UserDetailsService {
+
+    static final int MIN_PASSWORD_LENGTH = 10;
+
+    private final AppUserRepository users;
+    private final MerchantRepository merchants;
+    private final PasswordEncoder passwordEncoder;
+    private final Clock clock;
+
+    public UserService(AppUserRepository users, MerchantRepository merchants, PasswordEncoder passwordEncoder,
+                       Clock clock) {
+        this.users = users;
+        this.merchants = merchants;
+        this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AppUserDetails loadUserByUsername(String username) {
+        return users.findByUsernameIgnoreCase(username)
+                .map(AppUserDetails::of)
+                .orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
+    }
+
+    @Transactional
+    public AppUser create(String username, String password, UserRole role, UUID merchantId) {
+        String name = username == null ? "" : username.trim();
+        if (name.length() < 3) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Username must be at least 3 characters");
+        }
+        if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
+        }
+        if (role == UserRole.MERCHANT && (merchantId == null || !merchants.existsById(merchantId))) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Merchant users need a valid merchantId");
+        }
+        if (role == UserRole.ADMIN && merchantId != null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Admin users must not have a merchantId");
+        }
+        if (users.existsByUsernameIgnoreCase(name)) {
+            throw new ApiException(ErrorCode.CONFLICT, "Username already exists");
+        }
+        return users.save(new AppUser(name, passwordEncoder.encode(password), role, merchantId, clock.instant()));
+    }
+
+    @Transactional
+    public AppUser setEnabled(UUID userId, boolean enabled) {
+        AppUser u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        u.setEnabled(enabled);
+        return u;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AppUser> list() {
+        return users.findAll();
+    }
+
+    /** Creates the first ADMIN when none exists. Returns true if one was created. */
+    @Transactional
+    public boolean bootstrapAdmin(String username, String password) {
+        if (users.existsByRole(UserRole.ADMIN)) {
+            return false;
+        }
+        users.save(new AppUser(username, passwordEncoder.encode(password), UserRole.ADMIN, null, clock.instant()));
+        return true;
+    }
+}

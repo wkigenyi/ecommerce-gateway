@@ -20,7 +20,7 @@ CREATE TABLE merchant_api_keys (
     merchant_id   UUID        NOT NULL REFERENCES merchants (id),
     environment   VARCHAR(8)  NOT NULL,                 -- TEST | LIVE
     key_prefix    VARCHAR(24) NOT NULL,                 -- shown in UI, e.g. mk_test_ab12
-    key_hash      CHAR(64)    NOT NULL UNIQUE,          -- SHA-256 hex of full key
+    key_hash      VARCHAR(64)    NOT NULL UNIQUE,          -- SHA-256 hex of full key
     created_at    TIMESTAMPTZ NOT NULL,
     last_used_at  TIMESTAMPTZ,
     revoked_at    TIMESTAMPTZ
@@ -60,7 +60,7 @@ CREATE TABLE payments (
     provider_status     VARCHAR(64),                    -- raw provider status / code
     status              VARCHAR(16)  NOT NULL,          -- CREATED | PENDING | SUCCESSFUL | FAILED | EXPIRED
     amount              BIGINT       NOT NULL CHECK (amount > 0),
-    currency            CHAR(3)      NOT NULL,
+    currency            VARCHAR(3)      NOT NULL,
     msisdn              VARCHAR(16)  NOT NULL,          -- E.164 without '+', e.g. 256772123456
     merchant_reference  VARCHAR(128) NOT NULL,
     idempotency_key     VARCHAR(128) NOT NULL,
@@ -116,7 +116,7 @@ CREATE TABLE ledger_entries (
     payment_id   UUID        UNIQUE REFERENCES payments (id),
     entry_type   VARCHAR(16) NOT NULL,                  -- CREDIT | DEBIT (settlement, future)
     amount       BIGINT      NOT NULL,
-    currency     CHAR(3)     NOT NULL,
+    currency     VARCHAR(3)     NOT NULL,
     description  VARCHAR(255),
     created_at   TIMESTAMPTZ NOT NULL
 );

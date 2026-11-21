@@ -1,0 +1,123 @@
+package com.mobilemoney.gateway.admin.api;
+
+import java.util.List;
+import java.util.UUID;
+
+import jakarta.validation.Valid;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.mobilemoney.gateway.admin.api.AdminDtos.ApiKeyResponse;
+import com.mobilemoney.gateway.admin.api.AdminDtos.CreateMerchantRequest;
+import com.mobilemoney.gateway.admin.api.AdminDtos.CredentialsRequest;
+import com.mobilemoney.gateway.admin.api.AdminDtos.CredentialsResponse;
+import com.mobilemoney.gateway.admin.api.AdminDtos.IssueApiKeyRequest;
+import com.mobilemoney.gateway.admin.api.AdminDtos.IssuedApiKeyResponse;
+import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantResponse;
+import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantWithSecretResponse;
+import com.mobilemoney.gateway.admin.api.AdminDtos.UpdateMerchantRequest;
+import com.mobilemoney.gateway.admin.api.AdminDtos.WebhookSecretResponse;
+import com.mobilemoney.gateway.common.web.PageResponse;
+import com.mobilemoney.gateway.merchant.ApiKeyService;
+import com.mobilemoney.gateway.merchant.MerchantService;
+import com.mobilemoney.gateway.merchant.ProviderCredentialService;
+import com.mobilemoney.gateway.provider.ProviderCode;
+
+@RestController
+@RequestMapping("/api/admin/merchants")
+class AdminMerchantController {
+
+    private final MerchantService merchants;
+    private final ApiKeyService apiKeys;
+    private final ProviderCredentialService credentials;
+
+    AdminMerchantController(MerchantService merchants, ApiKeyService apiKeys, ProviderCredentialService credentials) {
+        this.merchants = merchants;
+        this.apiKeys = apiKeys;
+        this.credentials = credentials;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    MerchantWithSecretResponse create(@Valid @RequestBody CreateMerchantRequest req) {
+        var created = merchants.create(new MerchantService.CreateCommand(
+                req.code(), req.name(), req.accountMode(), req.webhookUrl(), req.maxAmount()));
+        return new MerchantWithSecretResponse(MerchantResponse.of(created.merchant()), created.webhookSecret());
+    }
+
+    @GetMapping
+    PageResponse<MerchantResponse> list(@RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "50") int size) {
+        var pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 200), Sort.by("createdAt").descending());
+        return PageResponse.of(merchants.list(pageable), MerchantResponse::of);
+    }
+
+    @GetMapping("/{id}")
+    MerchantResponse get(@PathVariable UUID id) {
+        return MerchantResponse.of(merchants.get(id));
+    }
+
+    @PatchMapping("/{id}")
+    MerchantResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateMerchantRequest req) {
+        return MerchantResponse.of(merchants.update(id, new MerchantService.UpdateCommand(
+                req.name(), req.accountMode(), req.webhookUrl(), req.maxAmount(), req.status())));
+    }
+
+    @PostMapping("/{id}/webhook-secret")
+    WebhookSecretResponse rotateWebhookSecret(@PathVariable UUID id) {
+        return new WebhookSecretResponse(merchants.rotateWebhookSecret(id).webhookSecret());
+    }
+
+    // --- API keys ---
+
+    @PostMapping("/{id}/api-keys")
+    @ResponseStatus(HttpStatus.CREATED)
+    IssuedApiKeyResponse issueKey(@PathVariable UUID id, @Valid @RequestBody IssueApiKeyRequest req) {
+        var issued = apiKeys.issue(id, req.environment());
+        return new IssuedApiKeyResponse(ApiKeyResponse.of(issued.key()), issued.plaintext());
+    }
+
+    @GetMapping("/{id}/api-keys")
+    List<ApiKeyResponse> listKeys(@PathVariable UUID id) {
+        merchants.get(id);
+        return apiKeys.list(id).stream().map(ApiKeyResponse::of).toList();
+    }
+
+    @DeleteMapping("/{id}/api-keys/{keyId}")
+    ApiKeyResponse revokeKey(@PathVariable UUID id, @PathVariable UUID keyId) {
+        return ApiKeyResponse.of(apiKeys.revoke(id, keyId));
+    }
+
+    // --- DIRECT-mode provider credentials ---
+
+    @PutMapping("/{id}/credentials/{provider}")
+    CredentialsResponse putCredentials(@PathVariable UUID id, @PathVariable ProviderCode provider,
+                                       @Valid @RequestBody CredentialsRequest req) {
+        return CredentialsResponse.of(credentials.put(id, provider, req.values()));
+    }
+
+    @GetMapping("/{id}/credentials")
+    List<CredentialsResponse> listCredentials(@PathVariable UUID id) {
+        merchants.get(id);
+        return credentials.list(id).stream().map(CredentialsResponse::of).toList();
+    }
+
+    @DeleteMapping("/{id}/credentials/{provider}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void deleteCredentials(@PathVariable UUID id, @PathVariable ProviderCode provider) {
+        credentials.delete(id, provider);
+    }
+}

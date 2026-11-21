@@ -1,0 +1,109 @@
+package com.mobilemoney.gateway.security;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+
+import tools.jackson.databind.json.JsonMapper;
+
+import com.mobilemoney.gateway.merchant.ApiKeyService;
+
+/**
+ * Four filter chains:
+ * <ol>
+ *   <li>{@code /api/v1/**} - merchant API, stateless, API-key bearer auth</li>
+ *   <li>{@code /api/admin/**} - admin API, stateless, HTTP Basic (ADMIN role)</li>
+ *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider)</li>
+ *   <li>everything else - dashboard with form login and CSRF protection</li>
+ * </ol>
+ */
+@Configuration(proxyBeanMethods = false)
+public class SecurityConfig {
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    }
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain merchantApi(HttpSecurity http, ApiKeyService apiKeys, JsonMapper json) throws Exception {
+        return http
+                .securityMatcher("/api/v1/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeys, json), BasicAuthenticationFilter.class)
+                .authorizeHttpRequests(a -> a.anyRequest().hasRole("MERCHANT_API"))
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(jsonEntryPoint(json,
+                                "Missing API key. Send 'Authorization: Bearer mk_...'"))
+                        .accessDeniedHandler(jsonAccessDenied(json)))
+                .build();
+    }
+
+    @Bean
+    @Order(2)
+    SecurityFilterChain adminApi(HttpSecurity http, JsonMapper json) throws Exception {
+        AuthenticationEntryPoint entryPoint = (req, res, ex) -> {
+            res.setHeader("WWW-Authenticate", "Basic realm=\"admin\"");
+            ProblemResponses.write(res, json, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Admin credentials required");
+        };
+        return http
+                .securityMatcher("/api/admin/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .httpBasic(b -> b.authenticationEntryPoint(entryPoint))
+                .authorizeHttpRequests(a -> a.anyRequest().hasRole("ADMIN"))
+                .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(jsonAccessDenied(json)))
+                .build();
+    }
+
+    @Bean
+    @Order(3)
+    SecurityFilterChain providerCallbacks(HttpSecurity http) throws Exception {
+        return http
+                .securityMatcher("/callbacks/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(4)
+    SecurityFilterChain dashboard(HttpSecurity http) throws Exception {
+        return http
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers("/actuator/health/**", "/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/login", "/error", "/css/**", "/js/**", "/favicon.ico").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
+                        .requestMatchers("/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/portal/**").hasRole("MERCHANT")
+                        .anyRequest().authenticated())
+                .formLogin(f -> f.permitAll())
+                .logout(l -> l.permitAll())
+                .build();
+    }
+
+    private static AuthenticationEntryPoint jsonEntryPoint(JsonMapper json, String detail) {
+        return (req, res, ex) -> ProblemResponses.write(res, json, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", detail);
+    }
+
+    private static AccessDeniedHandler jsonAccessDenied(JsonMapper json) {
+        return (req, res, ex) -> ProblemResponses.write(res, json, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied");
+    }
+}

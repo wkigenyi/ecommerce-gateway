@@ -1,0 +1,119 @@
+package com.mobilemoney.gateway.merchant;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.mobilemoney.gateway.common.crypto.SecretCipher;
+import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.common.error.ErrorCode;
+import com.mobilemoney.gateway.common.id.Ids;
+
+@Service
+public class MerchantService {
+
+    private static final Pattern CODE = Pattern.compile("^[a-z0-9][a-z0-9-]{2,63}$");
+
+    private final MerchantRepository merchants;
+    private final SecretCipher cipher;
+    private final Clock clock;
+
+    public MerchantService(MerchantRepository merchants, SecretCipher cipher, Clock clock) {
+        this.merchants = merchants;
+        this.cipher = cipher;
+        this.clock = clock;
+    }
+
+    public record CreateCommand(String code, String name, AccountMode accountMode, String webhookUrl, Long maxAmount) {}
+
+    public record UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
+                                MerchantStatus status) {}
+
+    /** The webhook secret is returned in plaintext exactly once, at creation or rotation. */
+    public record WithSecret(Merchant merchant, String webhookSecret) {}
+
+    @Transactional
+    public WithSecret create(CreateCommand cmd) {
+        String code = cmd.code() == null ? "" : cmd.code().trim().toLowerCase();
+        if (!CODE.matcher(code).matches()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "Merchant code must be 3-64 chars of lowercase letters, digits and '-'");
+        }
+        if (merchants.existsByCode(code)) {
+            throw new ApiException(ErrorCode.CONFLICT, "Merchant code already exists: " + code);
+        }
+        validateMaxAmount(cmd.maxAmount());
+        Instant now = clock.instant();
+        Merchant m = new Merchant(code, cmd.name().trim(),
+                cmd.accountMode() == null ? AccountMode.AGGREGATOR : cmd.accountMode(), now);
+        m.setWebhookUrl(WebhookUrls.normalize(cmd.webhookUrl()));
+        m.setMaxAmount(cmd.maxAmount());
+        String secret = newWebhookSecret();
+        m.setWebhookSecretEnc(cipher.encrypt(secret));
+        return new WithSecret(merchants.save(m), secret);
+    }
+
+    @Transactional
+    public Merchant update(UUID id, UpdateCommand cmd) {
+        Merchant m = get(id);
+        if (cmd.name() != null && !cmd.name().isBlank()) {
+            m.setName(cmd.name().trim());
+        }
+        if (cmd.accountMode() != null) {
+            m.setAccountMode(cmd.accountMode());
+        }
+        if (cmd.webhookUrl() != null) {
+            // Empty string clears the URL.
+            m.setWebhookUrl(WebhookUrls.normalize(cmd.webhookUrl()));
+        }
+        if (cmd.maxAmount() != null) {
+            validateMaxAmount(cmd.maxAmount());
+            m.setMaxAmount(cmd.maxAmount() == 0 ? null : cmd.maxAmount());
+        }
+        if (cmd.status() != null) {
+            m.setStatus(cmd.status());
+        }
+        m.touch(clock.instant());
+        return m;
+    }
+
+    @Transactional
+    public WithSecret rotateWebhookSecret(UUID id) {
+        Merchant m = get(id);
+        String secret = newWebhookSecret();
+        m.setWebhookSecretEnc(cipher.encrypt(secret));
+        m.touch(clock.instant());
+        return new WithSecret(m, secret);
+    }
+
+    @Transactional(readOnly = true)
+    public Merchant get(UUID id) {
+        return merchants.findById(id).orElseThrow(() -> ApiException.notFound("Merchant"));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Merchant> list(Pageable pageable) {
+        return merchants.findAll(pageable);
+    }
+
+    /** Plaintext webhook signing secret, for the webhook dispatcher. */
+    public String webhookSecret(Merchant m) {
+        return m.getWebhookSecretEnc() == null ? null : cipher.decrypt(m.getWebhookSecretEnc());
+    }
+
+    private static String newWebhookSecret() {
+        return "whsec_" + Ids.randomToken(32);
+    }
+
+    private static void validateMaxAmount(Long maxAmount) {
+        if (maxAmount != null && maxAmount < 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "maxAmount must be positive (0 clears it)");
+        }
+    }
+}
