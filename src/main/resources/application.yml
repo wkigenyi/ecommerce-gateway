@@ -81,6 +81,9 @@ gateway:
       subscription-key: ${MTN_SUBSCRIPTION_KEY:}
       api-user: ${MTN_API_USER:}
       api-key: ${MTN_API_KEY:}
+      connect-timeout: 5s
+      # A timeout on request-to-pay leaves the payment PENDING until a callback or status check resolves it.
+      read-timeout: ${MTN_READ_TIMEOUT:30s}
     airtel:
       enabled: ${AIRTEL_ENABLED:false}
       base-url: ${AIRTEL_BASE_URL:https://openapiuat.airtel.africa}

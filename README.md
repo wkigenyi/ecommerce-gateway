@@ -121,6 +121,39 @@ and 12h; after that the delivery is `DEAD`.
 - Admin: `GET /api/admin/webhooks?status=DEAD|PENDING|DELIVERED&merchantId=&paymentId=`,
   `GET /api/admin/webhooks/{id}`, `POST /api/admin/webhooks/{id}/replay`.
 
+## MTN MoMo
+
+LIVE-key payments, and TEST-key payments when the mock is disabled, go to the MTN Collections API.
+Aggregator merchants use the platform credentials (`MTN_*`). DIRECT merchants use their own, set with
+`PUT /api/admin/merchants/{id}/credentials/MTN`.
+
+### Sandbox setup (momodeveloper.mtn.com)
+
+1. Subscribe to the **Collections** product and copy its primary key.
+2. Expose the gateway publicly (`cloudflared tunnel --url http://localhost:8080` or ngrok) and set
+   `PUBLIC_BASE_URL` to that URL. MTN only calls back to the host registered for the API user.
+3. Create a sandbox API user and key (admin API, sandbox only):
+   ```bash
+   curl -u admin:admin123 -H 'Content-Type: application/json' \
+     -d '{"subscriptionKey":"<collections primary key>"}' \
+     http://localhost:8080/api/admin/dev/mtn/sandbox-user
+   # -> {"apiUser":"...","apiKey":"...","providerCallbackHost":"<host of PUBLIC_BASE_URL>"}
+   ```
+4. Set `MTN_ENABLED=true`, `MTN_SUBSCRIPTION_KEY`, `MTN_API_USER` and `MTN_API_KEY`, then restart. To send
+   TEST-key payments to the sandbox instead of the mock, also set `MOCK_PROVIDER_ENABLED=false`.
+
+The sandbox only accepts `EUR` (`MTN_CURRENCY=EUR`): amounts are sent unchanged with that currency. In production
+set `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX` and the production base URL.
+
+### How results are confirmed
+
+- MTN calls `POST|PUT /callbacks/mtn`. The callback body is never trusted: the gateway uses its `externalId`
+  only to find the payment, then calls `GET /collection/v1_0/requesttopay/{ref}` itself.
+- A timeout or 5xx on request-to-pay leaves the payment `PENDING` (it is never retried, to avoid a double
+  charge); a status check resolves it. A 4xx, or credentials MTN rejects, fails the payment immediately.
+- Failure reasons are mapped to readable text (for example `NOT_ENOUGH_FUNDS` becomes "Insufficient balance");
+  the raw MTN status, such as `FAILED/NOT_ENOUGH_FUNDS`, is kept on the payment.
+
 ## Configuration
 
 All settings are environment variables; see [.env.example](.env.example). In production you must set

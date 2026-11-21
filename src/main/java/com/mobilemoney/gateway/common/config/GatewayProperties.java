@@ -49,7 +49,10 @@ public record GatewayProperties(
             @DefaultValue("EUR") String currency,
             String subscriptionKey,
             String apiUser,
-            String apiKey) {}
+            String apiKey,
+            @DefaultValue("5s") Duration connectTimeout,
+            /* Generous: MTN can be slow, and a timeout on request-to-pay leaves the payment uncertain. */
+            @DefaultValue("30s") Duration readTimeout) {}
 
     public record Airtel(
             @DefaultValue("false") boolean enabled,

@@ -56,7 +56,7 @@ public class PaymentStatusService {
     /** Provider callback (or the mock simulating one): re-read the status from the provider. */
     @EventListener
     public void onProviderNotification(ProviderNotification notification) {
-        events.record(notification.paymentId(), PaymentEventRecorder.Type.CALLBACK_RECEIVED, Map.of());
+        events.record(notification.paymentId(), PaymentEventRecorder.Type.CALLBACK_RECEIVED, notification.detail());
         refresh(notification.paymentId());
     }
 

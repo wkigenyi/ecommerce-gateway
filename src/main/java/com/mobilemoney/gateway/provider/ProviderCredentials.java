@@ -10,18 +10,21 @@ public sealed interface ProviderCredentials {
 
     ProviderCode provider();
 
-    /** Stable key for caching access tokens per credential set (never contains the secret itself). */
+    /**
+     * Stable key for caching access tokens per credential set. It includes a short hash of the secret, so a
+     * credential change gets a new token; it never contains the secret itself.
+     */
     String cacheKey();
 
     record Mtn(String subscriptionKey, String apiUser, String apiKey) implements ProviderCredentials {
         public ProviderCode provider() { return ProviderCode.MTN; }
-        public String cacheKey() { return "mtn:" + apiUser; }
+        public String cacheKey() { return "mtn:" + apiUser + ":" + fingerprint(subscriptionKey + ":" + apiKey); }
         @Override public String toString() { return "Mtn[apiUser=" + apiUser + "]"; }
     }
 
     record Airtel(String clientId, String clientSecret, String callbackHashKey) implements ProviderCredentials {
         public ProviderCode provider() { return ProviderCode.AIRTEL; }
-        public String cacheKey() { return "airtel:" + clientId; }
+        public String cacheKey() { return "airtel:" + clientId + ":" + fingerprint(clientSecret); }
         @Override public String toString() { return "Airtel[clientId=" + clientId + "]"; }
     }
 
@@ -58,6 +61,10 @@ public sealed interface ProviderCredentials {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Missing credential field: " + key);
         }
         return v.trim();
+    }
+
+    private static String fingerprint(String secret) {
+        return com.mobilemoney.gateway.common.crypto.Hashing.sha256Hex(secret).substring(0, 12);
     }
 
     private static String blankToNull(String v) {
