@@ -61,5 +61,7 @@ public record GatewayProperties(
             @DefaultValue("UGX") String currency,
             String clientId,
             String clientSecret,
-            String callbackHashKey) {}
+            String callbackHashKey,
+            @DefaultValue("5s") Duration connectTimeout,
+            @DefaultValue("30s") Duration readTimeout) {}
 }

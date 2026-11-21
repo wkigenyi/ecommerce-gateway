@@ -42,7 +42,7 @@ public class MtnSandboxProvisioner {
         this.json = json;
         String base = props.providers().mtn().baseUrl();
         this.http = builder.clone()
-                .baseUrl(base == null ? "https://sandbox.momodeveloper.mtn.com" : MtnMomoProvider.stripTrailingSlash(base))
+                .baseUrl(base == null ? "https://sandbox.momodeveloper.mtn.com" : com.mobilemoney.gateway.provider.ProviderHttp.stripTrailingSlash(base))
                 .build();
     }
 

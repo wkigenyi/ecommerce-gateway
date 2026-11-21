@@ -1,7 +1,5 @@
 package com.mobilemoney.gateway.provider.mtn;
 
-import java.io.IOException;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Base64;
@@ -14,12 +12,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -28,6 +24,7 @@ import com.mobilemoney.gateway.provider.AccessTokenCache;
 import com.mobilemoney.gateway.provider.PaymentProvider;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.provider.ProviderCredentials;
+import com.mobilemoney.gateway.provider.ProviderHttp;
 import com.mobilemoney.gateway.provider.ProviderException;
 import com.mobilemoney.gateway.provider.ProviderOutcome;
 import com.mobilemoney.gateway.provider.ProviderRequest;
@@ -72,10 +69,6 @@ public class MtnMomoProvider implements PaymentProvider {
             Map.entry("INTERNAL_PROCESSING_ERROR", "Provider processing error"),
             Map.entry("SERVICE_UNAVAILABLE", "Provider service unavailable"));
 
-    private record Response(int status, String body) {
-        boolean is2xx() { return status >= 200 && status < 300; }
-    }
-
     /** The token could not be obtained; {@code status} is 0 for network errors. */
     private static final class TokenFailure extends RuntimeException {
         final int status;
@@ -102,12 +95,7 @@ public class MtnMomoProvider implements PaymentProvider {
         this.config = config;
         this.json = json;
         this.tokens = new AccessTokenCache(clock);
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(config.connectTimeout())
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build());
-        factory.setReadTimeout(config.readTimeout());
-        this.http = builder.clone().baseUrl(stripTrailingSlash(config.baseUrl())).requestFactory(factory).build();
+        this.http = ProviderHttp.client(builder, config.baseUrl(), config.connectTimeout(), config.readTimeout());
         log.info("MTN MoMo adapter enabled: {} (target environment '{}', currency {})", config.baseUrl(),
                 config.targetEnvironment(), config.currency());
     }
@@ -129,7 +117,7 @@ public class MtnMomoProvider implements PaymentProvider {
         body.put("payeeNote", truncate(req.description() == null ? req.paymentId().toString() : req.description()));
         String payload = json.writeValueAsString(body);
 
-        Response r;
+        ProviderHttp.Response r;
         try {
             r = withToken(creds, token -> http.post().uri("/collection/v1_0/requesttopay")
                     .headers(h -> {
@@ -148,7 +136,7 @@ public class MtnMomoProvider implements PaymentProvider {
             throw ProviderException.rejected(e.status == 401 || e.status == 403 ? "MTN_AUTH_FAILED"
                     : "MTN_TOKEN_UNAVAILABLE", e.getMessage());
         } catch (RestClientException e) {
-            throw ProviderException.unavailable("MTN request-to-pay failed: " + rootMessage(e), e);
+            throw ProviderException.unavailable("MTN request-to-pay failed: " + ProviderHttp.rootMessage(e), e);
         }
 
         log.info("MTN request-to-pay {} for {} {} from {}: HTTP {}", req.providerRef(), req.amount(),
@@ -173,7 +161,7 @@ public class MtnMomoProvider implements PaymentProvider {
     @Override
     public ProviderResult checkStatus(String providerRef, ProviderCredentials credentials) {
         ProviderCredentials.Mtn creds = mtn(credentials);
-        Response r;
+        ProviderHttp.Response r;
         try {
             r = withToken(creds, token -> http.get().uri("/collection/v1_0/requesttopay/{ref}", providerRef)
                     .headers(h -> {
@@ -184,7 +172,7 @@ public class MtnMomoProvider implements PaymentProvider {
         } catch (TokenFailure e) {
             throw ProviderException.unavailable(e.getMessage(), e);
         } catch (RestClientException e) {
-            throw ProviderException.unavailable("MTN status check failed: " + rootMessage(e), e);
+            throw ProviderException.unavailable("MTN status check failed: " + ProviderHttp.rootMessage(e), e);
         }
 
         if (r.status() == 404) {
@@ -194,7 +182,7 @@ public class MtnMomoProvider implements PaymentProvider {
             throw ProviderException.unavailable("MTN status check returned HTTP " + r.status() + optionalCode(r),
                     null);
         }
-        JsonNode node = parse(r.body());
+        JsonNode node = ProviderHttp.parse(json, r.body());
         if (node == null) {
             throw ProviderException.unavailable("MTN status check returned an unreadable body", null);
         }
@@ -203,16 +191,16 @@ public class MtnMomoProvider implements PaymentProvider {
 
     /** Maps a request-to-pay status body to a normalised result. */
     static ProviderResult toResult(JsonNode node) {
-        String status = text(node, "status");
-        String txnId = text(node, "financialTransactionId");
+        String status = ProviderHttp.text(node, "status");
+        String txnId = ProviderHttp.text(node, "financialTransactionId");
         JsonNode reasonNode = node.get("reason");
         String reasonCode = null;
         String reasonMessage = null;
         if (reasonNode != null && reasonNode.isString()) {
             reasonCode = reasonNode.asString();
         } else if (reasonNode != null && reasonNode.isObject()) {
-            reasonCode = text(reasonNode, "code");
-            reasonMessage = text(reasonNode, "message");
+            reasonCode = ProviderHttp.text(reasonNode, "code");
+            reasonMessage = ProviderHttp.text(reasonNode, "message");
         }
         String raw = reasonCode == null ? String.valueOf(status) : status + "/" + reasonCode;
         if (status == null) {
@@ -230,13 +218,13 @@ public class MtnMomoProvider implements PaymentProvider {
     // --- HTTP plumbing ---
 
     /** Runs an authenticated call; on 401 drops the token and retries exactly once. */
-    private Response withToken(ProviderCredentials.Mtn creds,
+    private ProviderHttp.Response withToken(ProviderCredentials.Mtn creds,
                                Function<String, RestClient.RequestHeadersSpec<?>> call) {
-        Response r = exchange(call.apply(token(creds)));
+        ProviderHttp.Response r = ProviderHttp.exchange(call.apply(token(creds)));
         if (r.status() == 401) {
             log.info("MTN rejected the cached token for {}; fetching a new one", creds);
             tokens.invalidate(creds.cacheKey());
-            r = exchange(call.apply(token(creds)));
+            r = ProviderHttp.exchange(call.apply(token(creds)));
         }
         return r;
     }
@@ -245,62 +233,39 @@ public class MtnMomoProvider implements PaymentProvider {
         return tokens.get(creds.cacheKey(), () -> {
             String basic = Base64.getEncoder().encodeToString(
                     (creds.apiUser() + ":" + creds.apiKey()).getBytes(StandardCharsets.UTF_8));
-            Response r;
+            ProviderHttp.Response r;
             try {
-                r = exchange(http.post().uri("/collection/token/")
+                r = ProviderHttp.exchange(http.post().uri("/collection/token/")
                         .header("Authorization", "Basic " + basic)
                         .header(SUBSCRIPTION_KEY_HEADER, creds.subscriptionKey()));
             } catch (RestClientException e) {
-                throw new TokenFailure(0, "MTN token request failed: " + rootMessage(e), e);
+                throw new TokenFailure(0, "MTN token request failed: " + ProviderHttp.rootMessage(e), e);
             }
-            JsonNode node = r.is2xx() ? parse(r.body()) : null;
-            String token = node == null ? null : text(node, "access_token");
+            JsonNode node = r.is2xx() ? ProviderHttp.parse(json, r.body()) : null;
+            String token = node == null ? null : ProviderHttp.text(node, "access_token");
             if (token == null) {
                 throw new TokenFailure(r.status(), "MTN token request returned HTTP " + r.status()
                         + optionalCode(r), null);
             }
-            long expiresIn = node.path("expires_in").asLong(3600);
+            long expiresIn = ProviderHttp.expiresIn(node, 3600);
             return new AccessTokenCache.Token(token, tokens.expiryFor(expiresIn));
         });
     }
 
-    private static Response exchange(RestClient.RequestHeadersSpec<?> spec) {
-        return spec.exchange((request, response) -> {
-            String body;
-            try {
-                body = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                body = "";
-            }
-            return new Response(response.getStatusCode().value(), body);
-        }, true);
-    }
-
     // --- helpers ---
 
-    private JsonNode parse(String body) {
-        if (body == null || body.isBlank()) {
-            return null;
-        }
-        try {
-            return json.readTree(body);
-        } catch (JacksonException e) {
-            return null;
-        }
-    }
-
-    private String errorCode(Response r, String fallback) {
-        JsonNode node = parse(r.body());
-        String code = node == null ? null : text(node, "code");
+    private String errorCode(ProviderHttp.Response r, String fallback) {
+        JsonNode node = ProviderHttp.parse(json, r.body());
+        String code = node == null ? null : ProviderHttp.text(node, "code");
         return code == null ? fallback : code;
     }
 
-    private String errorMessage(Response r) {
-        JsonNode node = parse(r.body());
-        return node == null ? null : text(node, "message");
+    private String errorMessage(ProviderHttp.Response r) {
+        JsonNode node = ProviderHttp.parse(json, r.body());
+        return node == null ? null : ProviderHttp.text(node, "message");
     }
 
-    private String optionalCode(Response r) {
+    private String optionalCode(ProviderHttp.Response r) {
         String code = errorCode(r, null);
         return code == null ? "" : " (" + code + ")";
     }
@@ -313,11 +278,6 @@ public class MtnMomoProvider implements PaymentProvider {
         return providerMessage != null && !providerMessage.isBlank() ? providerMessage : code;
     }
 
-    private static String text(JsonNode node, String field) {
-        JsonNode v = node.get(field);
-        return v == null || v.isNull() || v.asString().isBlank() ? null : v.asString();
-    }
-
     private static ProviderCredentials.Mtn mtn(ProviderCredentials credentials) {
         if (credentials instanceof ProviderCredentials.Mtn m) {
             return m;
@@ -327,18 +287,5 @@ public class MtnMomoProvider implements PaymentProvider {
 
     private static String truncate(String s) {
         return s.length() <= MAX_MESSAGE_LENGTH ? s : s.substring(0, MAX_MESSAGE_LENGTH);
-    }
-
-    private static String rootMessage(Throwable e) {
-        Throwable t = e;
-        while (t.getCause() != null) {
-            t = t.getCause();
-        }
-        String m = t.getMessage();
-        return t.getClass().getSimpleName() + (m == null ? "" : ": " + m);
-    }
-
-    static String stripTrailingSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 }

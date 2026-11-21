@@ -80,7 +80,8 @@ public class ProviderSelector {
                 if (blank(a.clientId()) || blank(a.clientSecret())) {
                     throw notConfigured(network);
                 }
-                yield new ProviderCredentials.Airtel(a.clientId(), a.clientSecret(), a.callbackHashKey());
+                yield new ProviderCredentials.Airtel(a.clientId(), a.clientSecret(),
+                        blank(a.callbackHashKey()) ? null : a.callbackHashKey());
             }
             case MOCK -> new ProviderCredentials.None(ProviderCode.MOCK);
         };

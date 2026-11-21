@@ -154,6 +154,30 @@ set `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX` and the production ba
 - Failure reasons are mapped to readable text (for example `NOT_ENOUGH_FUNDS` becomes "Insufficient balance");
   the raw MTN status, such as `FAILED/NOT_ENOUGH_FUNDS`, is kept on the payment.
 
+## Airtel Money
+
+Works like MTN: LIVE-key payments (and TEST-key payments with the mock disabled) to Airtel numbers go to the
+Airtel Money collections API. Aggregator merchants use `AIRTEL_*`; DIRECT merchants set their own with
+`PUT /api/admin/merchants/{id}/credentials/AIRTEL`.
+
+### UAT setup (developers.airtel.africa)
+
+1. Create an application with the **Collection** product and copy its client id and secret.
+2. In the application settings, set the callback URL to `<PUBLIC_BASE_URL>/callbacks/airtel`. Airtel takes the
+   callback URL from the portal, not from each request.
+3. Optional: enable callback authentication and set its key as `AIRTEL_CALLBACK_HASH_KEY` (or as
+   `callbackHashKey` for DIRECT merchants). Callbacks without a valid `hash` are then refused with 401.
+4. Set `AIRTEL_ENABLED=true`, `AIRTEL_CLIENT_ID` and `AIRTEL_CLIENT_SECRET`, then restart.
+
+### Behaviour
+
+- Numbers are sent without the country code (`752123456`); our transaction id is the payment's provider
+  reference without hyphens.
+- Airtel reports most errors as HTTP 200 with `status.success=false`. Definite refusals (wrong PIN, insufficient
+  balance, declined, limits) fail the payment immediately; ambiguous codes, 5xx and timeouts leave it `PENDING`.
+- Enquiry statuses: `TS` → `SUCCESSFUL`, `TF` → `FAILED`, `TIP`/`TA` → still pending (re-checked later).
+- As with MTN, a callback only triggers a status enquiry; its content is never trusted.
+
 ## Configuration
 
 All settings are environment variables; see [.env.example](.env.example). In production you must set

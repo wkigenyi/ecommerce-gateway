@@ -94,3 +94,5 @@ gateway:
       client-secret: ${AIRTEL_CLIENT_SECRET:}
       # Optional: key used to verify the 'hash' on Airtel callbacks (callback auth).
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
+      connect-timeout: 5s
+      read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
