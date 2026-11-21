@@ -103,3 +103,6 @@ gateway:
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
+  dashboard:
+    # Timestamps are stored in UTC and shown in this zone.
+    zone: ${DASHBOARD_ZONE:Africa/Kampala}

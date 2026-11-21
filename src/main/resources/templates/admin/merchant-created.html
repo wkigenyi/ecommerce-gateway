@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Merchant created · Gateway</title></head>
+<body>
+<div id="page-content">
+  <div class="page-head">
+    <div>
+      <div class="crumbs"><a th:href="@{/admin/merchants}">Merchants</a> / <span th:text="${merchant.code}">shop</span></div>
+      <h1><span th:text="${merchant.name}">Shop</span> created</h1>
+    </div>
+  </div>
+
+  <div th:replace="~{fragments/secrets :: webhookSecret}"></div>
+
+  <div class="card card-body">
+    <h2>Next steps</h2>
+    <ol>
+      <li>Send the webhook signing secret above to the merchant over a secure channel.</li>
+      <li>Issue a TEST API key so they can integrate against the sandbox.</li>
+      <li th:if="${merchant.accountMode.name() == 'DIRECT'}">Add their MTN and/or Airtel credentials.</li>
+      <li>Create a portal login so they can see transactions and manage keys themselves.</li>
+    </ol>
+    <a class="btn primary" th:href="@{/admin/merchants/{id}(id=${merchant.id})}">Go to merchant</a>
+  </div>
+</div>
+</body>
+</html>

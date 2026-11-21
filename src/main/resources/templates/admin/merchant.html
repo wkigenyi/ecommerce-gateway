@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Merchant · Gateway</title></head>
+<body>
+<div id="page-content" th:with="m=${merchant}">
+  <div class="page-head">
+    <div>
+      <div class="crumbs"><a th:href="@{/admin/merchants}">Merchants</a> / <span class="mono" th:text="${m.code}">shop</span></div>
+      <h1><span th:text="${m.name}">Shop</span> <span th:replace="~{fragments/common :: status(${m.status})}"></span></h1>
+      <p><span th:text="${m.accountMode}">AGGREGATOR</span> mode · created <span th:text="${@fmt.dateTime(m.createdAt)}">time</span></p>
+    </div>
+    <div class="actions">
+      <a class="btn" th:href="@{/admin/payments(merchantId=${m.id})}">Transactions</a>
+      <a class="btn" th:href="@{/admin/webhooks(merchantId=${m.id})}">Webhooks</a>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <form class="card" th:action="@{/admin/merchants/{id}(id=${m.id})}" method="post">
+      <div class="card-head"><h2>Settings</h2></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="span-2">
+            <label for="name">Name</label>
+            <input type="text" id="name" name="name" required maxlength="255" th:value="${m.name}">
+          </div>
+          <div>
+            <label for="status">Status</label>
+            <select id="status" name="status">
+              <option th:each="s : ${merchantStatuses}" th:value="${s}" th:text="${s}" th:selected="${s == m.status}">ACTIVE</option>
+            </select>
+            <div class="hint">SUSPENDED rejects all API requests.</div>
+          </div>
+          <div>
+            <label for="accountMode">Account mode</label>
+            <select id="accountMode" name="accountMode">
+              <option th:each="a : ${accountModes}" th:value="${a}" th:text="${a}" th:selected="${a == m.accountMode}">AGGREGATOR</option>
+            </select>
+            <div class="hint">Applies to new payments only.</div>
+          </div>
+          <div class="span-2">
+            <label for="webhookUrl">Webhook URL</label>
+            <input type="url" id="webhookUrl" name="webhookUrl" th:value="${m.webhookUrl}" placeholder="Not set">
+          </div>
+          <div class="span-2">
+            <label for="maxAmount">Max amount per payment (UGX)</label>
+            <input type="text" id="maxAmount" name="maxAmount" inputmode="numeric" th:value="${m.maxAmount}" placeholder="Platform limit">
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit">Save settings</button></div>
+      </div>
+    </form>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Balance</h2>
+          <p>Owed to the merchant: successful LIVE payments in AGGREGATOR mode.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="tiles" th:if="${!balances.isEmpty()}">
+          <div class="tile" th:each="b : ${balances}">
+            <div class="label" th:text="${b.currency} + ' balance'">UGX balance</div>
+            <div class="value" th:text="${@fmt.money(b.balance, b.currency)}">UGX 0</div>
+            <div class="sub" th:text="'Credits ' + ${@fmt.number(b.credits)} + ' · debits ' + ${@fmt.number(b.debits)}">Credits</div>
+          </div>
+        </div>
+        <p class="muted" th:if="${balances.isEmpty()}"
+           th:text="${m.accountMode.name() == 'DIRECT'} ? 'DIRECT merchants are paid straight into their own provider accounts, so there is no balance here.' : 'No LIVE collections yet.'">No balance.</p>
+        <div class="table-wrap" th:if="${!ledgerEntries.isEmpty()}">
+          <table>
+            <thead><tr><th>Entry</th><th>Description</th><th class="num">Amount</th><th>When</th></tr></thead>
+            <tbody>
+            <tr th:each="e : ${ledgerEntries}">
+              <td><span class="badge outline" th:text="${e.entryType}">CREDIT</span></td>
+              <td>
+                <a th:if="${e.paymentId != null}" th:href="@{/admin/payments/{id}(id=${e.paymentId})}" th:text="${e.description}">Payment</a>
+                <span th:if="${e.paymentId == null}" th:text="${e.description}">Settlement</span>
+              </td>
+              <td class="num" th:text="${@fmt.money(e.amount, e.currency)}">UGX 0</td>
+              <td th:text="${@fmt.dateTimeShort(e.createdAt)}">time</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="keys">
+    <div class="card-head">
+      <div>
+        <h2>API keys</h2>
+        <p>TEST keys run against the sandbox / mock provider; LIVE keys move real money.</p>
+      </div>
+      <form th:replace="~{fragments/api-keys :: issueForm}"></form>
+    </div>
+    <div class="card-body" id="issued-key"></div>
+    <div th:replace="~{fragments/api-keys :: keysTable}"></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Webhook signing secret</h2>
+          <p>Used to sign every webhook (HMAC-SHA256). Stored encrypted; shown only when generated.</p>
+        </div>
+      </div>
+      <div class="card-body" th:with="rotateUrl='/admin/merchants/' + ${m.id} + '/webhook-secret'">
+        <div th:replace="~{fragments/secrets :: rotate}"></div>
+      </div>
+    </div>
+
+    <div class="card" id="users">
+      <div class="card-head">
+        <div>
+          <h2>Portal users</h2>
+          <p>Logins for this merchant's own dashboard.</p>
+        </div>
+      </div>
+      <div class="table-wrap" th:if="${!portalUsers.isEmpty()}">
+        <table>
+          <thead><tr><th>Username</th><th>Status</th><th>Created</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="u : ${portalUsers}">
+            <td th:text="${u.username}">user</td>
+            <td><span class="badge" th:classappend="${u.enabled} ? 'ok' : 'bad'" th:text="${u.enabled} ? 'Enabled' : 'Disabled'">Enabled</span></td>
+            <td th:text="${@fmt.dateTimeShort(u.createdAt)}">time</td>
+            <td class="num">
+              <form th:action="@{/admin/users/{id}/enabled(id=${u.id})}" method="post">
+                <input type="hidden" name="enabled" th:value="${!u.enabled}">
+                <input type="hidden" name="returnTo" th:value="'/admin/merchants/' + ${m.id}">
+                <button class="btn sm" th:classappend="${u.enabled} ? 'danger'" type="submit" th:text="${u.enabled} ? 'Disable' : 'Enable'">Disable</button>
+              </form>
+            </td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <form class="card-body" th:action="@{/admin/merchants/{id}/users(id=${m.id})}" method="post">
+        <div class="form-grid">
+          <div>
+            <label for="portal-username">Username</label>
+            <input type="text" id="portal-username" name="username" required minlength="3" autocomplete="off">
+          </div>
+          <div>
+            <label for="portal-password">Initial password</label>
+            <input type="password" id="portal-password" name="password" required minlength="10" autocomplete="new-password">
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn" type="submit">Add portal user</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card" id="credentials">
+    <div class="card-head">
+      <div>
+        <h2>Provider credentials</h2>
+        <p>Used for this merchant's payments in DIRECT mode. Encrypted at rest and never displayed again.</p>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="alert warn" th:if="${m.accountMode.name() == 'AGGREGATOR' and !credentials.isEmpty()}">
+        This merchant is in AGGREGATOR mode, so these credentials are not used until it switches to DIRECT.
+      </div>
+      <div class="table-wrap" th:if="${!credentials.isEmpty()}">
+        <table>
+          <thead><tr><th>Provider</th><th>Added</th><th>Updated</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="c : ${credentials}">
+            <td th:text="${c.provider}">MTN</td>
+            <td th:text="${@fmt.dateTimeShort(c.createdAt)}">time</td>
+            <td th:text="${@fmt.dateTimeShort(c.updatedAt)}">time</td>
+            <td class="num">
+              <form th:action="@{/admin/merchants/{id}/credentials/{p}/delete(id=${m.id},p=${c.provider})}" method="post"
+                    th:attr="data-confirm='Remove the ' + ${c.provider} + ' credentials? DIRECT payments on that network will fail.'">
+                <button class="btn sm danger" type="submit">Remove</button>
+              </form>
+            </td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid-2">
+        <form th:action="@{/admin/merchants/{id}/credentials/MTN(id=${m.id})}" method="post" autocomplete="off">
+          <h3>MTN MoMo (Collections)</h3>
+          <div class="field">
+            <label for="mtn-sub">Subscription key</label>
+            <input type="password" id="mtn-sub" name="subscriptionKey" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="mtn-user">API user</label>
+            <input type="text" id="mtn-user" name="apiUser" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="mtn-key">API key</label>
+            <input type="password" id="mtn-key" name="apiKey" required autocomplete="off">
+          </div>
+          <div class="form-actions"><button class="btn" type="submit">Save MTN credentials</button></div>
+        </form>
+        <form th:action="@{/admin/merchants/{id}/credentials/AIRTEL(id=${m.id})}" method="post" autocomplete="off">
+          <h3>Airtel Money</h3>
+          <div class="field">
+            <label for="airtel-id">Client id</label>
+            <input type="text" id="airtel-id" name="clientId" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="airtel-secret">Client secret</label>
+            <input type="password" id="airtel-secret" name="clientSecret" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="airtel-hash">Callback hash key</label>
+            <input type="password" id="airtel-hash" name="callbackHashKey" autocomplete="off">
+            <div class="hint">Optional: verifies the hash on Airtel callbacks.</div>
+          </div>
+          <div class="form-actions"><button class="btn" type="submit">Save Airtel credentials</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Latest transactions</h2>
+      <a th:href="@{/admin/payments(merchantId=${m.id})}">View all</a>
+    </div>
+    <div th:with="rows=${recent.items}, detailBase='/admin/payments', showMerchant=false">
+      <div th:replace="~{fragments/payments :: table}"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Users · Gateway</title></head>
+<body>
+<div id="page-content">
+  <div class="page-head">
+    <div>
+      <h1>Users</h1>
+      <p>Dashboard logins. Merchant portal users are added from each merchant's page.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Username</th><th>Role</th><th>Merchant</th><th>Status</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+        <tr th:each="u : ${users}">
+          <td>
+            <span th:text="${u.username}">admin</span>
+            <span class="badge outline" th:if="${u.id == currentUser.userId}">you</span>
+          </td>
+          <td th:text="${u.role}">ADMIN</td>
+          <td>
+            <a th:if="${u.merchantId != null}" th:href="@{/admin/merchants/{id}(id=${u.merchantId})}"
+               th:text="${merchantCodes[u.merchantId]} ?: ${u.merchantId}">shop</a>
+            <span th:if="${u.merchantId == null}" class="muted">—</span>
+          </td>
+          <td><span class="badge" th:classappend="${u.enabled} ? 'ok' : 'bad'" th:text="${u.enabled} ? 'Enabled' : 'Disabled'">Enabled</span></td>
+          <td th:text="${@fmt.dateTimeShort(u.createdAt)}">time</td>
+          <td class="num">
+            <form th:unless="${u.id == currentUser.userId}" th:action="@{/admin/users/{id}/enabled(id=${u.id})}" method="post">
+              <input type="hidden" name="enabled" th:value="${!u.enabled}">
+              <button class="btn sm" th:classappend="${u.enabled} ? 'danger'" type="submit" th:text="${u.enabled} ? 'Disable' : 'Enable'">Disable</button>
+            </form>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <form class="card" th:action="@{/admin/users}" method="post">
+      <div class="card-head"><h2>New administrator</h2></div>
+      <div class="card-body">
+        <div class="field">
+          <label for="username">Username</label>
+          <input type="text" id="username" name="username" required minlength="3" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="password">Initial password</label>
+          <input type="password" id="password" name="password" required minlength="10" autocomplete="new-password">
+          <div class="hint">At least 10 characters. They can change it under "Change password".</div>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit">Create administrator</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+</body>
+</html>

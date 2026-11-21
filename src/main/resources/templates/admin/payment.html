@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Payment · Gateway</title></head>
+<body>
+<div id="page-content" th:with="p=${payment}">
+  <div class="page-head">
+    <div>
+      <div class="crumbs"><a th:href="@{/admin/payments}">Transactions</a> / <span class="mono" th:text="${p.id}">id</span></div>
+      <h1>
+        <span th:text="${@fmt.money(p.amount, p.currency)}">UGX 10,000</span>
+        <span th:replace="~{fragments/common :: status(${p.status})}"></span>
+      </h1>
+      <p>
+        <span th:text="${p.merchantReference}">order-1001</span> ·
+        <a th:href="@{/admin/merchants/{id}(id=${merchant.id})}" th:text="${merchant.name}">Shop</a>
+      </p>
+    </div>
+    <div class="actions">
+      <form th:unless="${p.status.terminal}" th:action="@{/admin/payments/{id}/recheck(id=${p.id})}" method="post">
+        <button class="btn" type="submit">Re-check with provider</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Payment</h2></div>
+      <div class="card-body">
+        <dl class="facts">
+          <dt>Customer</dt><dd class="mono" th:text="${@fmt.msisdn(p.msisdn)}">256772***456</dd>
+          <dt>Network</dt>
+          <dd>
+            <span th:text="${p.provider}">MTN</span>
+            <span class="badge outline" th:if="${p.simulated}">simulated (mock provider)</span>
+          </dd>
+          <dt>Environment</dt><dd th:text="${p.environment}">TEST</dd>
+          <dt>Account mode</dt><dd th:text="${p.accountMode}">AGGREGATOR</dd>
+          <dt>Description</dt><dd th:text="${p.description} ?: '—'">—</dd>
+          <dt>Failure reason</dt><dd th:text="${p.failureReason} ?: '—'">—</dd>
+          <dt>Callback URL</dt><dd class="small" th:text="${p.callbackUrl} ?: 'Merchant default'">—</dd>
+          <dt>Idempotency key</dt><dd class="mono" th:text="${p.idempotencyKey}">key</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Provider</h2></div>
+      <div class="card-body">
+        <dl class="facts">
+          <dt>Our reference</dt><dd class="mono" th:text="${p.providerRef} ?: '—'">ref</dd>
+          <dt>Provider transaction</dt><dd class="mono" th:text="${p.providerTransactionId} ?: '—'">—</dd>
+          <dt>Provider status</dt><dd class="mono" th:text="${p.providerStatus} ?: '—'">—</dd>
+          <dt>Status checks</dt>
+          <dd>
+            <span th:text="${p.checkCount}">0</span>
+            <span class="muted" th:if="${p.lastCheckedAt != null}" th:text="'· last ' + ${@fmt.dateTime(p.lastCheckedAt)}"></span>
+          </dd>
+          <dt>Created</dt><dd th:text="${@fmt.dateTime(p.createdAt)}">time</dd>
+          <dt>Completed</dt><dd th:text="${p.completedAt != null} ? ${@fmt.dateTime(p.completedAt)} : '—'">—</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2>Event log</h2>
+        <p>Status changes, provider calls, callbacks and status checks. Personal data is masked before it is stored.</p>
+      </div>
+    </div>
+    <ol class="timeline" th:if="${!events.isEmpty()}">
+      <li th:each="e : ${events}">
+        <div class="when" th:text="${@fmt.dateTime(e.createdAt)}">time</div>
+        <div class="what">
+          <div>
+            <span class="badge outline" th:text="${e.type}">STATE_CHANGE</span>
+            <th:block th:if="${e.stateChange()}">
+              <span th:text="${e.fromStatus} ?: 'new'">PENDING</span> → <strong th:text="${e.toStatus}">SUCCESSFUL</strong>
+            </th:block>
+          </div>
+          <details th:if="${e.detail != null}">
+            <summary>Details</summary>
+            <pre th:text="${@fmt.prettyJson(e.detail)}">{}</pre>
+          </details>
+        </div>
+      </li>
+    </ol>
+    <div class="empty" th:if="${events.isEmpty()}">No events recorded.</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Webhook deliveries</h2></div>
+    <div th:with="rows=${deliveries}, base='/admin/webhooks', showMerchant=false">
+      <div th:replace="~{fragments/webhooks :: deliveriesTable}"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

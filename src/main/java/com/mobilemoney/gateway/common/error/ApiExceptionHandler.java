@@ -14,10 +14,14 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Renders errors for the JSON API as RFC 9457 problem details with a stable {@code code}. */
-@RestControllerAdvice(basePackages = "com.mobilemoney.gateway")
+/**
+ * Renders errors for the JSON API as RFC 9457 problem details with a stable {@code code}. Only applies to
+ * {@code @RestController}s; dashboard pages are handled by {@code DashboardExceptionHandler}.
+ */
+@RestControllerAdvice(annotations = RestController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ApiExceptionHandler {
 

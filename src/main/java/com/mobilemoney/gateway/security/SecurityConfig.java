@@ -12,6 +12,11 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -82,9 +87,22 @@ public class SecurityConfig {
                 .build();
     }
 
+    /**
+     * Dashboard pages load only same-origin scripts and styles (htmx is vendored under /js), so they get a
+     * strict CSP. Swagger UI is left on the default headers because it needs inline styles.
+     */
+    static final String DASHBOARD_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            + "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+
     @Bean
     @Order(4)
     SecurityFilterChain dashboard(HttpSecurity http) throws Exception {
+        RequestMatcher dashboardPages = new OrRequestMatcher(
+                PathPatternRequestMatcher.pathPattern("/"),
+                PathPatternRequestMatcher.pathPattern("/login"),
+                PathPatternRequestMatcher.pathPattern("/account/**"),
+                PathPatternRequestMatcher.pathPattern("/admin/**"),
+                PathPatternRequestMatcher.pathPattern("/portal/**"));
         return http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health/**", "/actuator/health", "/actuator/info").permitAll()
@@ -94,8 +112,10 @@ public class SecurityConfig {
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/portal/**").hasRole("MERCHANT")
                         .anyRequest().authenticated())
-                .formLogin(f -> f.permitAll())
-                .logout(l -> l.permitAll())
+                .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/", true).permitAll())
+                .logout(l -> l.logoutSuccessUrl("/login?logout").permitAll())
+                .headers(h -> h.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(dashboardPages,
+                        new StaticHeadersWriter("Content-Security-Policy", DASHBOARD_CSP))))
                 .build();
     }
 

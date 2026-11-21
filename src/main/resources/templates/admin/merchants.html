@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Merchants · Gateway</title></head>
+<body>
+<div id="page-content">
+  <div class="page-head">
+    <div>
+      <h1>Merchants</h1>
+      <p>Businesses collecting payments through the gateway.</p>
+    </div>
+    <div class="actions"><a class="btn primary" th:href="@{/admin/merchants/new}">New merchant</a></div>
+  </div>
+
+  <div id="results" class="card">
+    <div class="table-wrap">
+      <table th:if="${!results.items.isEmpty()}">
+        <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Account mode</th><th>Webhook URL</th><th class="num">Max amount</th><th>Created</th></tr></thead>
+        <tbody>
+        <tr th:each="m : ${results.items}">
+          <td><a class="mono" th:href="@{/admin/merchants/{id}(id=${m.id})}" th:text="${m.code}">shop</a></td>
+          <td th:text="${m.name}">Shop</td>
+          <td><span th:replace="~{fragments/common :: status(${m.status})}"></span></td>
+          <td th:text="${m.accountMode}">AGGREGATOR</td>
+          <td class="wrap small" th:text="${m.webhookUrl} ?: '—'">—</td>
+          <td class="num" th:text="${m.maxAmount != null} ? ${@fmt.money(m.maxAmount, 'UGX')} : 'Platform limit'">—</td>
+          <td th:text="${@fmt.dateTimeShort(m.createdAt)}">time</td>
+        </tr>
+        </tbody>
+      </table>
+      <div class="empty" th:if="${results.items.isEmpty()}">No merchants yet. <a th:href="@{/admin/merchants/new}">Onboard the first one.</a></div>
+    </div>
+    <div th:replace="~{fragments/common :: pager(${results})}"></div>
+  </div>
+</div>
+</body>
+</html>

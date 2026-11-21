@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>API keys · Gateway</title></head>
+<body>
+<div id="page-content">
+  <div class="page-head">
+    <div>
+      <h1>API keys</h1>
+      <p>
+        Authenticate API requests with <code>Authorization: Bearer &lt;key&gt;</code>. TEST keys use the sandbox and
+        never move real money; LIVE keys do. Keep keys on your server, never in an app or web page.
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Your keys</h2>
+      <form th:replace="~{fragments/api-keys :: issueForm}"></form>
+    </div>
+    <div class="card-body" id="issued-key"></div>
+    <div th:replace="~{fragments/api-keys :: keysTable}"></div>
+  </div>
+</div>
+</body>
+</html>

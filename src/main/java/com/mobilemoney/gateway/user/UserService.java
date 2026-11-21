@@ -74,6 +74,25 @@ public class UserService implements UserDetailsService {
         return users.findAll();
     }
 
+    @Transactional(readOnly = true)
+    public List<AppUser> listForMerchant(UUID merchantId) {
+        return users.findByMerchantId(merchantId);
+    }
+
+    /** Self-service password change; the current password must be supplied. */
+    @Transactional
+    public void changePassword(UUID userId, String currentPassword, String newPassword) {
+        AppUser u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, u.getPasswordHash())) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Current password is incorrect");
+        }
+        if (newPassword == null || newPassword.length() < MIN_PASSWORD_LENGTH) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
+        }
+        u.setPasswordHash(passwordEncoder.encode(newPassword));
+    }
+
     /** Creates the first ADMIN when none exists. Returns true if one was created. */
     @Transactional
     public boolean bootstrapAdmin(String username, String password) {

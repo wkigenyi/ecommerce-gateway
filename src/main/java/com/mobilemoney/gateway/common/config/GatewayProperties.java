@@ -1,6 +1,7 @@
 package com.mobilemoney.gateway.common.config;
 
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -14,7 +15,11 @@ public record GatewayProperties(
         Payments payments,
         Webhooks webhooks,
         Reconciliation reconciliation,
-        Providers providers) {
+        Providers providers,
+        Dashboard dashboard) {
+
+    /** Dashboard display settings. Timestamps are stored in UTC and shown in this zone. */
+    public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
 
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 

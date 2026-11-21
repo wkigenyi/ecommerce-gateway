@@ -14,6 +14,7 @@ docker compose up -d postgres          # Postgres on localhost:5433
 
 The `dev` profile enables the mock provider and creates an admin user `admin` / `admin123`.
 
+- Dashboard: http://localhost:8080/ (sign in as `admin` / `admin123`)
 - Health: http://localhost:8080/actuator/health
 - API docs: http://localhost:8080/swagger-ui
 - Webhook sink (echoes requests, see `docker compose logs -f webhook-sink`): http://localhost:8081
@@ -213,6 +214,40 @@ for settlements and refunds are not implemented yet.
 
 - Merchant: `GET /api/v1/balance` → `{"accountMode":"AGGREGATOR","balances":[{"currency":"UGX","credits":…,"debits":0,"balance":…}]}`
 - Admin: `GET /api/admin/merchants/{id}/ledger?page=&size=` (balances and entries)
+
+## Dashboard
+
+Server-rendered (Thymeleaf + htmx) at `/`, with form login. Admins land on `/admin`, merchant users on `/portal`.
+
+**Admin (`/admin`, role ADMIN)**
+
+- Overview: today's payments by status, merchants, queued and DEAD webhooks, reconciliation issues.
+- Transactions: filter by merchant, status, network, environment and date; search by reference, full phone
+  number, payment id or provider id. The detail page shows the event log (provider calls, callbacks, status
+  checks) and the payment's webhooks, with a "Re-check with provider" button.
+- Merchants: onboarding (the webhook secret is shown once), settings, suspension, API keys (issue and revoke),
+  signing secret rotation, DIRECT-mode credentials, portal users, balance and ledger entries.
+- Webhooks: deliveries by status and merchant, the signed payload, replay.
+- Reconciliation: the daily report with its issue lists, and "Run now".
+- Users: administrators, enable and disable.
+
+**Merchant portal (`/portal`, role MERCHANT)**
+
+The merchant's own data only: last 7 days, balance (aggregator mode), transactions, API keys (issue and
+revoke), webhook URL, signing secret rotation, "Send test webhook", deliveries and replay.
+
+Create a portal login from the merchant's page in the admin dashboard, or with
+`POST /api/admin/users {"username":"…","password":"…","role":"MERCHANT","merchantId":"…"}`.
+Any user can change their password under "Change password".
+
+Notes:
+
+- Customer phone numbers are always masked (`256772***456`). Search with the full number to find them.
+- New API keys and signing secrets appear once, in the response that created them; they are never stored in
+  plaintext or in the session.
+- Times are shown in `DASHBOARD_ZONE` (default `Africa/Kampala`). The reconciliation report uses UTC days.
+- Dashboard pages send a strict Content-Security-Policy (same-origin scripts and styles only). htmx is
+  vendored at `static/js/htmx.min.js` (2.0.4).
 
 ## Configuration
 

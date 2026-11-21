@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="layout(title, content)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="_csrf" th:if="${_csrf != null}" th:content="${_csrf.token}">
+  <meta name="_csrf_header" th:if="${_csrf != null}" th:content="${_csrf.headerName}">
+  <!-- No injected <style> (CSP) and no eval-based hx-on / trigger filters. -->
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <title th:replace="${title}">Gateway</title>
+  <link rel="stylesheet" th:href="@{/css/app.css}">
+  <script th:src="@{/js/htmx.min.js}" defer></script>
+  <script th:src="@{/js/app.js}" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" th:if="${currentUser != null}">
+    <a class="brand" th:href="@{/}">
+      <span class="brand-mark" aria-hidden="true">MM</span>
+      <span>Gateway <small th:text="${isAdmin} ? 'Operations' : ${currentMerchant?.name}">Operations</small></span>
+    </a>
+
+    <nav class="nav" th:if="${isAdmin}" aria-label="Admin">
+      <a th:href="@{/admin}" th:classappend="${currentPath == '/admin'} ? 'active'">Overview</a>
+      <a th:href="@{/admin/payments}" th:classappend="${#strings.startsWith(currentPath, '/admin/payments')} ? 'active'">Transactions</a>
+      <a th:href="@{/admin/merchants}" th:classappend="${#strings.startsWith(currentPath, '/admin/merchants')} ? 'active'">Merchants</a>
+      <a th:href="@{/admin/webhooks}" th:classappend="${#strings.startsWith(currentPath, '/admin/webhooks')} ? 'active'">Webhooks</a>
+      <a th:href="@{/admin/reconciliation}" th:classappend="${#strings.startsWith(currentPath, '/admin/reconciliation')} ? 'active'">Reconciliation</a>
+      <a th:href="@{/admin/users}" th:classappend="${#strings.startsWith(currentPath, '/admin/users')} ? 'active'">Users</a>
+    </nav>
+
+    <nav class="nav" th:unless="${isAdmin}" aria-label="Merchant portal">
+      <a th:href="@{/portal}" th:classappend="${currentPath == '/portal'} ? 'active'">Overview</a>
+      <a th:href="@{/portal/payments}" th:classappend="${#strings.startsWith(currentPath, '/portal/payments')} ? 'active'">Transactions</a>
+      <a th:href="@{/portal/api-keys}" th:classappend="${#strings.startsWith(currentPath, '/portal/api-keys')} ? 'active'">API keys</a>
+      <a th:href="@{/portal/webhooks}" th:classappend="${#strings.startsWith(currentPath, '/portal/webhooks')} ? 'active'">Webhooks</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <span class="who" th:text="${currentUser.username}">admin</span>
+      <a th:href="@{/account/password}">Change password</a>
+      <form th:action="@{/logout}" method="post">
+        <button class="btn link" type="submit">Sign out</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page">
+      <div class="alert warn" th:if="${currentMerchant != null and !currentMerchant.active}">
+        This merchant account is suspended. API requests are rejected until an administrator reactivates it.
+      </div>
+      <div id="flash" aria-live="polite"><div class="alert ok" th:if="${success != null}" th:text="${success}"></div><div class="alert bad" th:if="${error != null}" th:text="${error}"></div></div>
+      <th:block th:replace="${content}"></th:block>
+    </div>
+  </main>
+</div>
+</body>
+</html>

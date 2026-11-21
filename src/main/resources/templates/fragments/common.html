@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Uses context variables: message, tone (ok | bad | warn). -->
+<div th:fragment="alert" class="alert" th:classappend="${tone}" th:text="${message}">Message</div>
+
+<span th:fragment="status(s)" class="badge" th:classappend="${@fmt.tone(s)}" th:text="${s}">PENDING</span>
+
+<!-- Pagination for a PageView. Links are boosted so they swap #results like the filter form does. -->
+<div th:fragment="pager(results)" class="pager" th:if="${results.total > 0}">
+  <span>
+    <span th:text="${@fmt.number(results.firstRow())}">1</span>–<span th:text="${@fmt.number(results.lastRow())}">25</span>
+    of <span th:text="${@fmt.number(results.total)}">100</span>
+  </span>
+  <span class="actions" hx-boost="true" hx-target="#results" hx-select="#results" hx-swap="outerHTML">
+    <a class="btn sm" th:if="${results.hasPrevious()}" th:href="${results.url(results.page - 1)}">Previous</a>
+    <span class="muted" th:text="|Page ${results.page + 1} of ${results.totalPages()}|">Page 1 of 4</span>
+    <a class="btn sm" th:if="${results.hasNext()}" th:href="${results.url(results.page + 1)}">Next</a>
+  </span>
+</div>
+
+</body>
+</html>

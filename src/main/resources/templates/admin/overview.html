@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::#page-content})}">
+<head><title>Overview · Gateway</title></head>
+<body>
+<div id="page-content">
+  <div class="page-head">
+    <div>
+      <h1>Overview</h1>
+      <p>Today so far (<span th:text="${@fmt.zone()}">Africa/Kampala</span>), all merchants and environments.</p>
+    </div>
+    <div class="actions">
+      <a class="btn" th:href="@{/admin/merchants/new}">New merchant</a>
+      <a class="btn primary" th:href="@{/admin/payments}">All transactions</a>
+    </div>
+  </div>
+
+  <div class="tiles">
+    <a class="card tile" th:href="@{/admin/payments(status=SUCCESSFUL)}" th:with="t=${today['SUCCESSFUL']}">
+      <div class="label">Successful</div>
+      <div class="value" th:text="${@fmt.number(t.count)}">0</div>
+      <div class="sub" th:text="${@fmt.money(t.amount, 'UGX')}">UGX 0</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/payments(status=PENDING)}"
+       th:with="p=${today['PENDING']}, c=${today['CREATED']}">
+      <div class="label">Awaiting customer</div>
+      <div class="value" th:text="${@fmt.number(p.count + c.count)}">0</div>
+      <div class="sub" th:text="${@fmt.money(p.amount + c.amount, 'UGX')}">UGX 0</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/payments(status=FAILED)}" th:with="t=${today['FAILED']}">
+      <div class="label">Failed</div>
+      <div class="value" th:text="${@fmt.number(t.count)}">0</div>
+      <div class="sub" th:text="${@fmt.money(t.amount, 'UGX')}">UGX 0</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/payments(status=EXPIRED)}" th:with="t=${today['EXPIRED']}">
+      <div class="label">Expired</div>
+      <div class="value" th:text="${@fmt.number(t.count)}">0</div>
+      <div class="sub" th:text="${@fmt.money(t.amount, 'UGX')}">UGX 0</div>
+    </a>
+  </div>
+
+  <div class="tiles">
+    <a class="card tile" th:href="@{/admin/merchants}">
+      <div class="label">Merchants</div>
+      <div class="value" th:text="${@fmt.number(merchantCount)}">0</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/webhooks(status=PENDING)}">
+      <div class="label">Webhooks queued / retrying</div>
+      <div class="value" th:text="${@fmt.number(pendingWebhooks)}">0</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/webhooks(status=DEAD)}" th:classappend="${deadWebhooks > 0} ? 'alert-bad'">
+      <div class="label">Webhooks failed (DEAD)</div>
+      <div class="value" th:text="${@fmt.number(deadWebhooks)}">0</div>
+      <div class="sub" th:if="${deadWebhooks > 0}">Gave up after all retries. Replay once fixed.</div>
+    </a>
+    <a class="card tile" th:href="@{/admin/reconciliation}" th:classappend="${issueCount > 0} ? 'alert-warn'">
+      <div class="label">Reconciliation issues today</div>
+      <div class="value" th:text="${@fmt.number(issueCount)}">0</div>
+    </a>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Latest transactions</h2>
+      <a th:href="@{/admin/payments}">View all</a>
+    </div>
+    <div th:with="rows=${recent.items}, detailBase='/admin/payments', showMerchant=true">
+      <div th:replace="~{fragments/payments :: table}"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
