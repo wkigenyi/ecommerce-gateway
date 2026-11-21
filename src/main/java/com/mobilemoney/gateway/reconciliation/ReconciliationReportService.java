@@ -1,0 +1,118 @@
+package com.mobilemoney.gateway.reconciliation;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+
+import com.mobilemoney.gateway.common.config.GatewayProperties;
+
+/**
+ * Daily (UTC) summary of payments, plus anything that needs a human to look at it. Without provider
+ * settlement statements this compares the gateway with itself (statuses, ledger, audit trail); a statement
+ * import can be added as another issue list later.
+ */
+@Service
+public class ReconciliationReportService {
+
+    private static final int MAX_ISSUES = 200;
+
+    public record Totals(String provider, String environment, String status, long count, long amount) {}
+
+    public record Issue(UUID paymentId, UUID merchantId, String provider, String environment, String status,
+                        long amount, String providerStatus, Instant createdAt, Instant at) {}
+
+    /**
+     * @param overduePending   unresolved and past the timeout: the reconciliation job is not keeping up
+     * @param lateResults      EXPIRED payments that later got a final result (the merchant got two webhooks)
+     * @param missingLedgerCredits successful LIVE aggregator payments with no ledger credit
+     * @param successfulWithoutProviderTransactionId successful real payments without the provider's id
+     */
+    public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
+                         List<Issue> lateResults, List<Issue> missingLedgerCredits,
+                         List<Issue> successfulWithoutProviderTransactionId) {
+        public int issueCount() {
+            return overduePending.size() + missingLedgerCredits.size()
+                    + successfulWithoutProviderTransactionId.size();
+        }
+    }
+
+    private static final String ISSUE_COLUMNS = """
+            p.id, p.merchant_id, p.provider, p.environment, p.status, p.amount, p.provider_status, p.created_at
+            """;
+
+    private final JdbcClient jdbc;
+    private final GatewayProperties props;
+    private final Clock clock;
+
+    public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, Clock clock) {
+        this.jdbc = jdbc;
+        this.props = props;
+        this.clock = clock;
+    }
+
+    public Report forDay(LocalDate date) {
+        Timestamp from = Timestamp.from(date.atStartOfDay(ZoneOffset.UTC).toInstant());
+        Timestamp to = Timestamp.from(date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
+
+        List<Totals> totals = jdbc.sql("""
+                        select provider, environment, status, count(*) as n, coalesce(sum(amount), 0) as amount
+                        from payments where created_at >= :from and created_at < :to
+                        group by provider, environment, status order by provider, environment, status
+                        """)
+                .param("from", from).param("to", to)
+                .query((rs, i) -> new Totals(rs.getString("provider"), rs.getString("environment"),
+                        rs.getString("status"), rs.getLong("n"), rs.getLong("amount")))
+                .list();
+        long total = totals.stream().mapToLong(Totals::count).sum();
+
+        // Grace on top of the timeout: one or two job runs may legitimately be in flight.
+        Instant overdueBefore = clock.instant().minus(props.payments().pendingTimeout())
+                .minus(props.reconciliation().interval().multipliedBy(2));
+        List<Issue> overdue = jdbc.sql("select " + ISSUE_COLUMNS + ", p.updated_at as at from payments p "
+                        + "where p.status in ('CREATED', 'PENDING') and p.created_at < :before "
+                        + "order by p.created_at limit " + MAX_ISSUES)
+                .param("before", Timestamp.from(overdueBefore))
+                .query(ReconciliationReportService::issue).list();
+
+        List<Issue> late = jdbc.sql("select " + ISSUE_COLUMNS + ", e.created_at as at from payment_events e "
+                        + "join payments p on p.id = e.payment_id "
+                        + "where e.type = 'STATE_CHANGE' and e.from_status = 'EXPIRED' "
+                        + "and e.created_at >= :from and e.created_at < :to order by e.created_at limit " + MAX_ISSUES)
+                .param("from", from).param("to", to)
+                .query(ReconciliationReportService::issue).list();
+
+        List<Issue> missingCredits = jdbc.sql("select " + ISSUE_COLUMNS + ", p.completed_at as at from payments p "
+                        + "where p.status = 'SUCCESSFUL' and p.account_mode = 'AGGREGATOR' and p.environment = 'LIVE' "
+                        + "and not p.simulated and p.completed_at >= :from and p.completed_at < :to "
+                        + "and not exists (select 1 from ledger_entries l where l.payment_id = p.id) "
+                        + "order by p.completed_at limit " + MAX_ISSUES)
+                .param("from", from).param("to", to)
+                .query(ReconciliationReportService::issue).list();
+
+        List<Issue> noProviderId = jdbc.sql("select " + ISSUE_COLUMNS + ", p.completed_at as at from payments p "
+                        + "where p.status = 'SUCCESSFUL' and not p.simulated and p.provider_transaction_id is null "
+                        + "and p.completed_at >= :from and p.completed_at < :to "
+                        + "order by p.completed_at limit " + MAX_ISSUES)
+                .param("from", from).param("to", to)
+                .query(ReconciliationReportService::issue).list();
+
+        return new Report(date, total, totals, overdue, late, missingCredits, noProviderId);
+    }
+
+    private static Issue issue(ResultSet rs, int i) throws SQLException {
+        Timestamp at = rs.getTimestamp("at");
+        return new Issue(rs.getObject("id", UUID.class), rs.getObject("merchant_id", UUID.class),
+                rs.getString("provider"), rs.getString("environment"), rs.getString("status"), rs.getLong("amount"),
+                rs.getString("provider_status"), rs.getTimestamp("created_at").toInstant(),
+                at == null ? null : at.toInstant());
+    }
+}

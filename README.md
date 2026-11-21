@@ -77,7 +77,7 @@ the outcome (after `MOCK_COMPLETION_DELAY`, default 3s):
 | Last digit | Outcome |
 |---|---|
 | 1 | Customer declines → `FAILED` |
-| 2 | Customer never responds → stays `PENDING` until expired |
+| 2 | Customer never responds → `EXPIRED` after the pending timeout |
 | 3 | Rejected at initiation (unknown account) → `FAILED` immediately |
 | 4 | Initiation times out but payment succeeds, no callback → resolved by a status check |
 | 5 | Insufficient funds → `FAILED` |
@@ -177,6 +177,42 @@ Airtel Money collections API. Aggregator merchants use `AIRTEL_*`; DIRECT mercha
   balance, declined, limits) fail the payment immediately; ambiguous codes, 5xx and timeouts leave it `PENDING`.
 - Enquiry statuses: `TS` → `SUCCESSFUL`, `TF` → `FAILED`, `TIP`/`TA` → still pending (re-checked later).
 - As with MTN, a callback only triggers a status enquiry; its content is never trusted.
+
+## Reconciliation and expiry
+
+A job runs every `RECONCILIATION_INTERVAL` (60s), on one instance at a time (ShedLock). It finds payments
+without a final result and asks the provider for their status, so lost callbacks and uncertain initiations still
+resolve:
+
+- **Timing:** the first check is `PAYMENT_RECHECK_AFTER` (2m) after creation. Later checks back off
+  (2m, 4m, 8m, …, at most 30m).
+- **Expiry:** a payment still pending after `PAYMENT_PENDING_TIMEOUT` (15m) becomes `EXPIRED`, and the merchant
+  gets `payment.expired`.
+- **Late results:** `EXPIRED` payments are re-checked for `RECONCILIATION_LATE_RESULT_WINDOW` (48h). A late
+  success or failure replaces the expiry and sends a second webhook.
+
+Admin:
+
+- `POST /api/admin/reconciliation/run`: run a pass now.
+- `POST /api/admin/payments/{id}/recheck`: re-query one payment.
+- `GET /api/admin/reconciliation/report?date=YYYY-MM-DD` (UTC day, default today): totals by provider,
+  environment and status, plus issue lists:
+  - `overduePending`: past the timeout but unresolved, so the job is not keeping up.
+  - `lateResults`: expired payments that later got a final result.
+  - `missingLedgerCredits`
+  - `successfulWithoutProviderTransactionId`
+
+  Yesterday's report is logged every day at 00:15 UTC, as a warning when it has issues.
+
+## Ledger (aggregator merchants)
+
+Money collected into the platform's provider accounts is owed to the merchant. Every successful **LIVE**
+payment of an `AGGREGATOR` merchant writes a `CREDIT` in the same transaction as the status change, at most once
+per payment. TEST payments and DIRECT merchants (paid straight into their own accounts) have no ledger. Debits
+for settlements and refunds are not implemented yet.
+
+- Merchant: `GET /api/v1/balance` → `{"accountMode":"AGGREGATOR","balances":[{"currency":"UGX","credits":…,"debits":0,"balance":…}]}`
+- Admin: `GET /api/admin/merchants/{id}/ledger?page=&size=` (balances and entries)
 
 ## Configuration
 

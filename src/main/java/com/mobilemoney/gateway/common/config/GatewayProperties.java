@@ -13,6 +13,7 @@ public record GatewayProperties(
         BootstrapAdmin bootstrapAdmin,
         Payments payments,
         Webhooks webhooks,
+        Reconciliation reconciliation,
         Providers providers) {
 
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
@@ -34,6 +35,17 @@ public record GatewayProperties(
             @DefaultValue("2m") Duration lease,
             @DefaultValue("5s") Duration pollInterval,
             @DefaultValue("50") int batchSize) {}
+
+    public record Reconciliation(
+            /* How often the job looks for payments to re-check. */
+            @DefaultValue("60s") Duration interval,
+            @DefaultValue("100") int batchSize,
+            /* Re-checks back off from payments.recheck-after, doubling up to this. */
+            @DefaultValue("30m") Duration maxCheckInterval,
+            /* EXPIRED payments keep being re-checked this long after creation, to catch late results. */
+            @DefaultValue("48h") Duration lateResultWindow,
+            /* Parallel provider status calls per run. */
+            @DefaultValue("8") int concurrency) {}
 
     public record Providers(Mock mock, Mtn mtn, Airtel airtel) {}
 

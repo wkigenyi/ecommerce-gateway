@@ -6,6 +6,8 @@ gateway:
     enabled: false
   payments:
     recheck-after: 2s
+  reconciliation:
+    batch-size: 1000
   providers:
     mock:
       enabled: true

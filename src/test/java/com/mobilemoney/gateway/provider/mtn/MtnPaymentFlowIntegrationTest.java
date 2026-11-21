@@ -96,6 +96,19 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
             assertThat(p.at("/status").asString()).isEqualTo("SUCCESSFUL");
             assertThat(p.at("/providerTransactionId").asString()).isEqualTo("987654321");
         });
+
+        // A successful LIVE aggregator payment is credited to the merchant's ledger, exactly once.
+        callback("{\"externalId\":\"" + paymentId + "\"}").andExpect(status().isOk());
+        JsonNode balance = parse(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/balance").header("Authorization", m.bearer()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(balance.at("/balances/0/currency").asString()).isEqualTo("UGX");
+        assertThat(balance.at("/balances/0/balance").asLong()).isEqualTo(5000);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/admin/merchants/{id}/ledger", m.id()).with(admin()))
+                .andExpect(jsonPath("$.entries.length()").value(1))
+                .andExpect(jsonPath("$.entries[0].paymentId").value(paymentId))
+                .andExpect(jsonPath("$.entries[0].entryType").value("CREDIT"));
     }
 
     @Test

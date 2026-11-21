@@ -66,6 +66,13 @@ gateway:
     lease: 2m
     poll-interval: 5s
     batch-size: 50
+  reconciliation:
+    interval: ${RECONCILIATION_INTERVAL:60s}
+    batch-size: 100
+    max-check-interval: 30m
+    # EXPIRED payments are re-checked this long, so a late success still reaches the merchant.
+    late-result-window: ${RECONCILIATION_LATE_RESULT_WINDOW:48h}
+    concurrency: 8
   providers:
     mock:
       enabled: ${MOCK_PROVIDER_ENABLED:false}

@@ -12,7 +12,7 @@ class SecretCipherTest {
     static final String KEY = "dGVzdC1vbmx5LWVuY3J5cHRpb24ta2V5LTMyLWJ5dGU=";
 
     static SecretCipher cipher(String key) {
-        return new SecretCipher(new GatewayProperties(null, key, null, null, null, null));
+        return new SecretCipher(new GatewayProperties(null, key, null, null, null, null, null));
     }
 
     @Test
