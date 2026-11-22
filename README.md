@@ -274,6 +274,11 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   (default 25, at most 100). Newest first, phone numbers masked. Returns
   `{items, page, size, totalItems, totalPages}`.
 - `GET /api/ui/admin/merchants/options`: `[{id, code, name}]` for the merchant filter.
+- `GET /api/ui/admin/payments/{id}` and `GET /api/ui/portal/payments/{id}`: one payment with its event log and
+  webhook deliveries. The portal response leaves out provider internals and non-status events; another
+  merchant's payment is a 404.
+- `POST /api/ui/admin/payments/{id}/recheck`: re-queries the provider now; returns
+  `{paymentId, previousStatus, status}`.
 
 ## Operations
 

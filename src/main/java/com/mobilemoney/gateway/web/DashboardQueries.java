@@ -44,15 +44,15 @@ public class DashboardQueries {
                       ProviderCode provider, boolean simulated, ApiEnvironment environment, PaymentStatus status,
                       long amount, String currency, String msisdn, Instant createdAt, Instant completedAt) {}
 
-    record EventRow(long id, String type, String fromStatus, String toStatus, String detail, Instant createdAt) {
+    public record EventRow(long id, String type, String fromStatus, String toStatus, String detail, Instant createdAt) {
         public boolean stateChange() {
             return "STATE_CHANGE".equals(type);
         }
     }
 
-    record WebhookFilter(UUID merchantId, WebhookDelivery.Status status, UUID paymentId) {}
+    public record WebhookFilter(UUID merchantId, WebhookDelivery.Status status, UUID paymentId) {}
 
-    record WebhookRow(WebhookDelivery delivery, String merchantCode) {}
+    public record WebhookRow(WebhookDelivery delivery, String merchantCode) {}
 
     record StatusTotal(PaymentStatus status, long count, long amount) {}
 
@@ -135,7 +135,7 @@ public class DashboardQueries {
         return "(" + clause + ")";
     }
 
-    List<EventRow> events(UUID paymentId) {
+    public List<EventRow> events(UUID paymentId) {
         return jdbc.sql("""
                         select id, type, from_status, to_status, detail::text as detail, created_at
                         from payment_events where payment_id = :id order by id
@@ -162,7 +162,7 @@ public class DashboardQueries {
 
     // --- webhooks ---
 
-    PageView<WebhookRow> webhooks(WebhookFilter f, int page, int size, String requestUri) {
+    public PageView<WebhookRow> webhooks(WebhookFilter f, int page, int size, String requestUri) {
         String where = """
                  where (cast(:status as varchar) is null or w.status = :status)
                    and (cast(:merchantId as uuid) is null or w.merchant_id = :merchantId)
