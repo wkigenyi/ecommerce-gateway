@@ -19,6 +19,9 @@ gateway:
   settlement:
     # Locally there is usually one admin, who both makes and approves payout batches.
     require-second-approver: ${PAYOUT_SECOND_APPROVER:false}
+  security:
+    # Opens /api/ui/** to the web UI (mobile-money-ui). Must match UI_CLIENT_TOKEN in its .env.local.
+    ui-client-token: ${UI_CLIENT_TOKEN:w21qqQnbrsaFvNlLD_cYNMnRaq8t_xxCSpZk3T2rfK0}
 
 logging:
   level:
