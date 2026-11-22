@@ -1,0 +1,64 @@
+package com.mobilemoney.gateway.accounting.fineract;
+
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+
+/**
+ * Runs {@link FineractBootstrap} shortly after start-up and again every {@code setup-retry-interval} until it
+ * succeeds, then holds the resulting {@link FineractCatalog}. Payments never wait for this: until the catalog is
+ * ready, accounting work simply stays queued.
+ *
+ * <p>Every instance runs it (no lock): it only creates what is missing, and Fineract's unique GL codes and names
+ * turn a race between instances into a failed attempt that the next run resolves by finding the item.
+ * Exported as {@code gateway.fineract.ready} (1 once set up).
+ */
+public class FineractSetup {
+
+    private static final Logger log = LoggerFactory.getLogger(FineractSetup.class);
+
+    private final FineractBootstrap bootstrap;
+    private final AtomicReference<FineractCatalog> catalog = new AtomicReference<>();
+    private volatile String lastError;
+
+    public FineractSetup(FineractBootstrap bootstrap, MeterRegistry meters) {
+        this.bootstrap = bootstrap;
+        Gauge.builder("gateway.fineract.ready", catalog, c -> c.get() == null ? 0 : 1)
+                .description("1 once the Fineract chart of accounts and products are set up")
+                .register(meters);
+    }
+
+    @Scheduled(fixedDelayString = "${gateway.fineract.setup-retry-interval:60s}", initialDelayString = "2s")
+    public void ensureSetUp() {
+        if (catalog.get() != null) {
+            return;
+        }
+        try {
+            catalog.set(bootstrap.run());
+            lastError = null;
+            log.info("Fineract accounting set-up is ready");
+        } catch (FineractBootstrap.SetupConflict e) {
+            lastError = e.getMessage();
+            log.error("Fineract set-up conflicts with existing configuration; fix it in Fineract: {}", e.getMessage());
+        } catch (RuntimeException e) {
+            lastError = e.getMessage();
+            log.warn("Fineract set-up failed, will retry: {}", e.getMessage());
+        }
+    }
+
+    /** The catalog, once set-up has succeeded. */
+    public Optional<FineractCatalog> catalog() {
+        return Optional.ofNullable(catalog.get());
+    }
+
+    /** Why the last attempt failed, or null. */
+    public String lastError() {
+        return lastError;
+    }
+}

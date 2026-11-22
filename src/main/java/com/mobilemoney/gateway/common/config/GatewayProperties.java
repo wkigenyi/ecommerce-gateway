@@ -18,7 +18,8 @@ public record GatewayProperties(
         Providers providers,
         Dashboard dashboard,
         RateLimits rateLimits,
-        Security security) {
+        Security security,
+        Fineract fineract) {
 
     /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
@@ -44,6 +45,22 @@ public record GatewayProperties(
             /* Bearer token the web UI server (mobile-money-ui) sends on /api/ui/**. Unset keeps that API closed. */
             String uiClientToken) {}
 
+
+    /**
+     * Apache Fineract, the accounting source of record. Disabled by default; when enabled the gateway sets up its
+     * chart of accounts, payment types, charges and savings products there (idempotently) at start-up.
+     */
+    public record Fineract(
+            @DefaultValue("false") boolean enabled,
+            /* API base, e.g. http://localhost:8090/fineract-provider/api/v1 */
+            String baseUrl,
+            @DefaultValue("default") String tenant,
+            String username,
+            String password,
+            @DefaultValue("5s") Duration connectTimeout,
+            @DefaultValue("30s") Duration readTimeout,
+            /* How often to retry the set-up while Fineract is unreachable or the set-up failed. */
+            @DefaultValue("60s") Duration setupRetryInterval) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 
     public record Payments(

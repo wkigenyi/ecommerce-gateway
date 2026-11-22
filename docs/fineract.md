@@ -41,7 +41,19 @@ curl http://localhost:8090/fineract-provider/actuator/health
 Default credentials, a well-known master password, no TLS and no `test` Spring profile hardening review. Never
 reuse this setup outside local development.
 
-## Still to configure (part of the accounting design)
+## Gateway set-up
 
-Only USD is enabled after first start. UGX, the chart of accounts, and the merchant settlement savings product
-are set up by the gateway's Fineract bootstrap, which is not built yet.
+With `gateway.fineract.enabled=true` (on in the `dev` profile) the gateway sets Fineract up itself shortly
+after start-up: it enables UGX and creates the chart of accounts, payment types, fee charges and the two merchant
+savings products declared in `AccountingSetup` (see docs/accounting-design.md). It only creates what is missing,
+so it runs on every start; if Fineract is down it retries every minute without holding up payments. An existing
+item that contradicts the declaration (for example a GL code with another account type) is never changed: the
+set-up logs the conflict and stops for a person to fix it. Metric `gateway.fineract.ready` is 1 once done.
+
+`scripts/dev-restart.ps1` starts Postgres and Fineract before the gateway. To start Fineract from scratch, remove
+its data and restart:
+
+```bash
+docker compose --profile fineract rm -sf fineract fineract-db
+docker volume rm mobile-money_fineract-pgdata
+```

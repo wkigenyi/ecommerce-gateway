@@ -1,4 +1,5 @@
-# Restarts the gateway locally with the dev profile and waits until it is healthy.
+# Restarts the gateway locally with the dev profile (Postgres and Fineract started if needed) and waits until
+# it is healthy.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/dev-restart.ps1 [-TimeoutSeconds 180]
 # Log: target/dev-server.log (stdout) and target/dev-server.err.log (stderr).
 param([int]$TimeoutSeconds = 180)
@@ -8,8 +9,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $port = 8080
 $health = "http://localhost:$port/actuator/health"
 
-# Postgres (docker compose service) must be up first.
-& docker compose -f (Join-Path $root 'docker-compose.yml') up -d --wait postgres | Out-Null
+# Postgres and Fineract (docker compose services) must be up first. Fineract's first start takes minutes.
+& docker compose -f (Join-Path $root 'docker-compose.yml') --profile fineract up -d --wait --wait-timeout 600 `
+    postgres fineract-db fineract | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "docker compose could not start Postgres and Fineract" }
 
 # Stop a running gateway, but only if the process on the port really is the gateway.
 $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -122,6 +122,16 @@ gateway:
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
+  fineract:
+    # Accounting source of record (Apache Fineract 1.16.x). See docs/accounting-design.md.
+    enabled: ${FINERACT_ENABLED:false}
+    base-url: ${FINERACT_BASE_URL:}
+    tenant: ${FINERACT_TENANT:default}
+    # A service user with only the permissions the gateway needs.
+    username: ${FINERACT_USERNAME:}
+    password: ${FINERACT_PASSWORD:}
+    connect-timeout: 5s
+    read-timeout: ${FINERACT_READ_TIMEOUT:30s}
   dashboard:
     # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}

@@ -14,8 +14,13 @@ points from research, configurable per merchant, and need sign-off.
   one gateway transaction (outbox, like `webhook_outbox`). A worker posts to Fineract afterwards and retries until
   it succeeds. MTN and Airtel callbacks never wait for Fineract.
 - **Exactly once.** Every posting has a stable key derived from the gateway event (`pay-<paymentId>`,
-  `payout-<payoutId>`, ...). It is sent as Fineract's `Idempotency-Key` header and as the transaction
-  `externalId`, so a retry can never book twice and any posting can be looked up from the gateway.
+  `payout-<payoutId>`, ...). Verified against Fineract 1.16.1:
+  - deposits and withdrawals carry the key as their `externalId`; Fineract rejects a second transaction with the
+    same one (unique constraint) and rolls back the whole batch, and the transaction can be fetched by it;
+  - every request inside a batch carries its own `Idempotency-Key` (`<key>:<step>`); a repeat is answered from
+    Fineract's cache (`x-served-from-cache: true`) without posting again. This is what protects fee-only
+    postings, since paying a charge does not accept an `externalId`;
+  - an `Idempotency-Key` on the batch call itself is ignored.
 - **Settle a payment under the mode it was made in.** `Payment.accountMode` decides which account a payment
   posts to, not the merchant's current mode. Switching modes is then safe.
 - **TEST environment payments are never posted.** Only LIVE money reaches the books.
@@ -40,17 +45,21 @@ missing, matched by name or `externalId`), so local, staging and production are 
 | 1200 | Settlement bank account | Asset | Payouts by bank, direct merchants paying invoices |
 | 1210 | MTN MoMo disbursement wallet | Asset | Payouts to wallets (later) |
 | 1300 | Direct merchant fees receivable | Asset | Overdraft portfolio of the billing product |
-| 1900 | Accounting suspense | Asset | Transfers suspense; statement differences awaiting investigation |
+| 1900 | Accounting suspense | Asset | Statement differences awaiting investigation; also the savings reference account, so money arriving without a mapped payment type shows up here |
 | 2100 | Merchant settlement payable | Liability | Savings control of the settlement product |
 | 2110 | Direct merchant prepaid balances | Liability | Savings control of the billing product (credit balances) |
 | 2200 | VAT payable | Liability | VAT on fees, once VAT-registered |
 | 2210 | Excise duty payable | Liability | Only if excise applies to our fees (open question) |
+| 2900 | Transfers suspense | Liability | Required by Fineract's savings products (must be a liability) |
 | 3100 | Retained earnings | Equity | Year end |
 | 4100 | Collection fee income (aggregator) | Income | Fee charge on the settlement product |
 | 4200 | Platform fee income (direct) | Income | Fee charge on the billing product |
+| 4300 | Payout fee income | Income | Payout fee, if we pass payout costs on |
+| 4900 | Other income | Income | Required penalty and interest mappings; unused |
 | 5100 | MTN provider charges | Expense | From MTN statements |
 | 5110 | Airtel provider charges | Expense | From Airtel statements |
 | 5200 | Payout charges | Expense | Bank and bulk-payment fees we absorb |
+| 5300 | Interest on merchant balances (unused) | Expense | Required interest mapping; balances earn no interest |
 | 5900 | Bad debts written off | Expense | Uncollectable direct merchant fees |
 
 Payment types ("MTN collection", "Airtel collection", "Bank transfer", "MTN disbursement") are mapped to their
@@ -194,7 +203,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 | # | Question | Who |
 |---|---|---|
 | Q1 | Does the chart of accounts above match how you want to report? Codes and names are placeholders. | Accountant |
-| Q2 | Can a savings charge post VAT to a liability account (2200) via a charge-to-account mapping, or must VAT be a journal entry next to the fee? | Spike in phase A |
+| Q2 | ~~Can a savings charge post VAT to a liability account?~~ **Yes** (phase A spike): the product maps the "VAT on fees" charge to 2200, and paying it books Dr 2100 / Cr 2200. | Answered |
 | Q3 | Savings accounts with very many transactions: does posting stay fast at our expected volume (thousands of payments a day per large merchant)? If not, book one deposit per merchant per provider per day and keep payment detail in the gateway. | Load test in phase C |
 | Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? | Tax adviser |
 | Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). | Legal |
@@ -205,7 +214,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 
 | Phase | Scope | UI brief |
 |---|---|---|
-| A | Fineract client in the gateway; idempotent bootstrap (UGX, GL accounts, payment types, charges, both products); Q2 spike | No |
+| A | Fineract client in the gateway; idempotent bootstrap (UGX, GL accounts, payment types, charges, both products); Q2 spike. **Done** | No |
 | B | Merchant client and accounts in Fineract on create and on mode change; backfill | Merchant page shows the Fineract account(s) |
 | C | Fee plans; fee computed at success; posting outbox and worker for aggregator and direct payments; load test (Q3) | Fee plan on merchant settings; fee on payment detail |
 | D | Balances from Fineract (`asOf`); retire `ledger_entries` | Balance cards and statements |
