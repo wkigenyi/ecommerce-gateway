@@ -289,6 +289,8 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   served under `/api/ui/admin/...` with the same bodies; `GET /api/ui/admin/users?merchantId=` lists one
   merchant's portal users. `GET /api/ui/admin/platform` returns the defaults merchants override
   (`merchantApiPerMinute`, `currency`, `minAmount`, `maxAmount`). The UI token does not open `/api/admin/**`.
+- Users are listed admins first, then by username. `PATCH .../users/{id} {"enabled": false}` on your own account
+  is refused with `400 VALIDATION_FAILED`, on both the admin API and the UI API.
 
 ## Operations
 
