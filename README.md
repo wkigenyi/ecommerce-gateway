@@ -296,6 +296,9 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 - `GET /api/ui/admin/overview`: today so far in `DASHBOARD_ZONE` (totals for every status, merchant count,
   queued and dead webhooks, today's reconciliation issues). `GET /api/ui/portal/overview`: the merchant's last
   7 days (totals, balances, dead webhooks).
+- Portal only: `GET /api/ui/portal/api-keys`, `POST` (`{"environment": "TEST" | "LIVE"}`, returns
+  `{apiKey, key}` with the full key once) and `DELETE /api/ui/portal/api-keys/{id}` (revoke). Always the acting
+  user's merchant; another merchant's key is a 404.
 
 ## Operations
 
