@@ -279,6 +279,12 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   merchant's payment is a 404.
 - `POST /api/ui/admin/payments/{id}/recheck`: re-queries the provider now; returns
   `{paymentId, previousStatus, status}`.
+- `GET /api/ui/admin/webhooks` and `GET /api/ui/portal/webhooks`: deliveries, filtered by `merchantId` (admin
+  only), `status` and `paymentId`, paged like payments. `GET /api/ui/{admin,portal}/webhooks/{id}`: one delivery
+  with its signed payload. `POST /api/ui/{admin,portal}/webhooks/{id}/replay` queues it again.
+- Portal only: `GET` / `PUT /api/ui/portal/webhook-settings` (`{webhookUrl}`; empty stops webhooks),
+  `POST .../webhook-settings/test` (queues a `webhook.test` event) and `POST .../webhook-settings/secret`
+  (rotates the signing secret and returns it, once).
 
 ## Operations
 
