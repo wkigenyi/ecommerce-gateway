@@ -232,7 +232,7 @@ public class AccountingBookings {
         return s.length() <= MAX_ERROR ? s : s.substring(0, MAX_ERROR);
     }
 
-    private static Booking row(ResultSet rs, int n) throws SQLException {
+    static Booking row(ResultSet rs, int n) throws SQLException {
         Timestamp posted = rs.getTimestamp("posted_at");
         String provider = rs.getString("provider");
         return new Booking(rs.getLong("id"), rs.getString("booking_key"), Kind.valueOf(rs.getString("kind")),

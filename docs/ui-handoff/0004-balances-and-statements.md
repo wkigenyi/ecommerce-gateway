@@ -14,7 +14,7 @@ once a day, so a balance is what Fineract says (`booked`, as of `asOf`) plus the
 Merchants also get a statement: one line per payment with its fee and what it added to the balance.
 
 Nothing breaks today. The old `/ledger` endpoint, the overview's `balances` and the report's
-`missingLedgerCredits` keep working until phase E removes them, so move to the new fields now.
+`missingLedgerCredits` keep working until this brief is listed in `docs/backend-handoff-done.md`; they are removed after that, so move to the new fields now.
 
 ## API changes
 
@@ -89,11 +89,11 @@ Kampala days, inclusive), `page` (from 0) and `size` (default 50, at most 200).
 
 ### Changed
 - **`GET /api/ui/portal/overview`**: new `accounts` field (same items as balances, portal form). `balances` stays
-  until phase E, settlement only, now also with `booked` / `pending` / `asOf`. Switch the tiles to `accounts`.
+  until then, settlement only, now also with `booked` / `pending` / `asOf`. Switch the tiles to `accounts`.
 - **`GET /api/ui/admin/reconciliation/report`**: `missingLedgerCredits` is renamed `missingAccountingEntries`
   (successful LIVE payments that should be booked but have no accounting entry, now direct ones with a fee too).
-  Both names are sent until phase E. Read the new one.
-- **`GET /api/ui/admin/merchants/{id}/ledger`**: deprecated, removed in phase E. Use balances and statement.
+  Both names are sent until then. Read the new one.
+- **`GET /api/ui/admin/merchants/{id}/ledger`**: deprecated, removed after this brief is done. Use balances and statement.
 
 ## Errors
 - Statement `400 VALIDATION_FAILED`: `to` before `from`. Show `detail` under the date range.

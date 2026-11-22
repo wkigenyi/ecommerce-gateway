@@ -6,8 +6,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
+import com.mobilemoney.gateway.accounting.AccountingCheckResults;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 
 /**
@@ -38,11 +41,13 @@ public class ReconciliationReportService {
      * @param missingAccountingEntries successful LIVE payments that should be booked (aggregator, or direct with a
      *                         fee) but have no accounting entry
      * @param successfulWithoutProviderTransactionId successful real payments without the provider's id
+     * @param accounting       gateway ↔ Fineract: the stored check for this day, and (live, whatever the day) bookings
+     *                         that are stuck and days never booked
      */
     public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
                          List<Issue> lateResults, List<Issue> missingAccountingEntries,
-                         List<Issue> successfulWithoutProviderTransactionId) {
-        /** Old name of {@link #missingAccountingEntries}, kept for the UI until it switches (removed in phase E). */
+                         List<Issue> successfulWithoutProviderTransactionId, Accounting accounting) {
+        /** Old name of {@link #missingAccountingEntries}, kept until the UI reads the new one (brief 0004). */
         @Deprecated(forRemoval = true)
         @JsonProperty("missingLedgerCredits")
         public List<Issue> missingLedgerCredits() {
@@ -51,9 +56,32 @@ public class ReconciliationReportService {
 
         public int issueCount() {
             return overduePending.size() + missingAccountingEntries.size()
-                    + successfulWithoutProviderTransactionId.size();
+                    + successfulWithoutProviderTransactionId.size() + accounting.issueCount();
         }
     }
+
+    /**
+     * @param enabled       false when this gateway has no Fineract: nothing else is filled in
+     * @param check         the day's stored check, null when it has not run (it runs at 01:00 for the day before)
+     * @param stuckBookings DEAD, or PENDING for more than {@link #STUCK_AFTER}
+     * @param openDays      payments of a day that is over but never booked
+     */
+    public record Accounting(boolean enabled, AccountingCheckResults.CheckRun check,
+                             List<AccountingCheckResults.BookingIssue> stuckBookings,
+                             List<AccountingCheckResults.OpenDay> openDays) {
+        static Accounting disabled() {
+            return new Accounting(false, null, List.of(), List.of());
+        }
+
+        public int issueCount() {
+            int fromCheck = check == null ? 0 : check.issues().size() + (check.error() == null ? 0 : 1);
+            return fromCheck + stuckBookings.size() + openDays.size();
+        }
+    }
+
+    static final Duration STUCK_AFTER = Duration.ofHours(2);
+    /** A day is booked a few minutes after midnight; one not booked an hour later is late. */
+    private static final Duration OPEN_DAY_AFTER = Duration.ofHours(1);
 
     private static final String ISSUE_COLUMNS = """
             p.id, p.merchant_id, p.provider, p.environment, p.status, p.amount, p.provider_status, p.created_at
@@ -61,10 +89,13 @@ public class ReconciliationReportService {
 
     private final JdbcClient jdbc;
     private final GatewayProperties props;
+    private final AccountingCheckResults checks;
     private final Clock clock;
 
-    public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, Clock clock) {
+    public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, AccountingCheckResults checks,
+                                       Clock clock) {
         this.jdbc = jdbc;
+        this.checks = checks;
         this.props = props;
         this.clock = clock;
     }
@@ -116,7 +147,18 @@ public class ReconciliationReportService {
                 .param("from", from).param("to", to)
                 .query(ReconciliationReportService::issue).list();
 
-        return new Report(date, total, totals, overdue, late, missingCredits, noProviderId);
+        return new Report(date, total, totals, overdue, late, missingCredits, noProviderId, accounting(date));
+    }
+
+    private Accounting accounting(LocalDate date) {
+        GatewayProperties.Fineract f = props.fineract();
+        if (f == null || !f.enabled()) {
+            return Accounting.disabled();
+        }
+        ZoneId zone = f.tenantZone() == null ? ZoneId.of("Africa/Kampala") : f.tenantZone();
+        Instant now = clock.instant();
+        return new Accounting(true, checks.forDate(date).orElse(null), checks.stuckBookings(now.minus(STUCK_AFTER)),
+                checks.openDays(now.minus(OPEN_DAY_AFTER).atZone(zone).toLocalDate()));
     }
 
     private static Issue issue(ResultSet rs, int i) throws SQLException {

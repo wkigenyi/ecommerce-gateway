@@ -93,6 +93,9 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     @Autowired
     UserService users;
 
+    @Autowired
+    AccountingCheckResults checks;
+
     @BeforeEach
     void setUp() {
         fineract.resetAll();
@@ -297,7 +300,8 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     }
 
     private void makeBookingsDue(UUID merchant) {
-        jdbc.sql("update accounting_bookings set next_attempt_at = now() where merchant_id = :m and status = 'PENDING'")
+        jdbc.sql("update accounting_bookings set next_attempt_at = now() - interval '1 minute' "
+                        + "where merchant_id = :m and status = 'PENDING'")
                 .param("m", merchant).update();
     }
 
@@ -437,6 +441,83 @@ class FineractJobsIntegrationTest extends IntegrationTest {
                 merchantId).getId().toString();
     }
 
+    // --- gateway <-> Fineract check ---
+
+    @Test
+    void theCheckReportsWhatFineractDoesNotAgreeWith() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 31);
+        UUID a = entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 0);
+        UUID b = entry(shop, "MTN", CLOSED_DAY.minusDays(1), 2_000, 60, 0);
+        UUID c = entry(shop, "AIRTEL", CLOSED_DAY, 1_000, 30, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(4242))));
+        assertThat(postingJob.runOnce()).isEqualTo(3);
+        String keyA = booking(a).key();
+        String keyB = booking(b).key();
+        String keyC = booking(c).key();
+
+        // Fineract: A as booked, B with another amount, C missing, and 760 less in the account than posted.
+        depositInFineract(keyA, 5_000);
+        depositInFineract(keyB, 1_999);
+        balanceInFineract(7_000);
+        // ...and here, one of A's payments no longer adds up to the booking.
+        jdbc.sql("update accounting_entries set fee = fee + 1 where payment_id = :p").param("p", a).update();
+        String day = CLOSED_DAY.toString();
+
+        mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", day).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.date").value(day))
+                .andExpect(jsonPath("$.finishedAt").isString())
+                .andExpect(jsonPath("$.error").doesNotExist());
+        var issues = checks.forDate(CLOSED_DAY).orElseThrow().issues().stream()
+                .filter(i -> i.merchantId().equals(merchant)).toList();
+        assertThat(issues).extracting(i -> i.kind() + " " + i.bookingKey() + " " + i.expected() + " " + i.actual())
+                .containsExactlyInAnyOrder(
+                        "TOTALS_MISMATCH " + keyA + " null null",
+                        "AMOUNT_MISMATCH " + keyB + " 2000 1999",
+                        "MISSING_IN_FINERACT " + keyC + " 1000 null",
+                        "BALANCE_MISMATCH null 7760 7000");
+        assertThat(booking(a).status()).isEqualTo(AccountingBookings.Status.POSTED);
+
+        // The report shows the stored check, and (live) a DEAD booking and a day that was never booked.
+        jdbc.sql("update accounting_bookings set status = 'DEAD' where booking_key = :k").param("k", keyC).update();
+        UUID never = entry(shop, "MTN", CLOSED_DAY.minusDays(5), 700, 21, 0);
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/reconciliation/report").param("date", day).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accounting.enabled").value(true))
+                .andExpect(jsonPath("$.accounting.check.issues[?(@.merchantId == '" + merchant + "')].kind")
+                        .value(org.hamcrest.Matchers.hasItems("AMOUNT_MISMATCH", "BALANCE_MISMATCH")))
+                .andExpect(jsonPath("$.accounting.stuckBookings[*].key").value(org.hamcrest.Matchers.hasItem(keyC)))
+                .andExpect(jsonPath("$.accounting.openDays[?(@.merchantId == '" + merchant + "')].valueDate")
+                        .value(org.hamcrest.Matchers.hasItem(CLOSED_DAY.minusDays(5).toString())));
+        jdbc.sql("update accounting_bookings set status = 'POSTED' where booking_key = :k").param("k", keyC).update();
+        jdbc.sql("delete from accounting_entries where payment_id = :p").param("p", never).update();
+
+        // Put right: the re-run replaces the day's result, and the bookings are verified (not checked again).
+        jdbc.sql("update accounting_entries set fee = fee - 1 where payment_id = :p").param("p", a).update();
+        depositInFineract(keyB, 2_000);
+        depositInFineract(keyC, 1_000);
+        balanceInFineract(7_760);
+        mvc.perform(post("/api/ui/admin/reconciliation/accounting-check").param("date", day)
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", newUser(UserRole.ADMIN, null)))
+                .andExpect(status().isOk());
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues())
+                .noneMatch(i -> i.merchantId().equals(merchant));
+        assertThat(checks.unverified(5000)).noneMatch(x -> x.merchantId().equals(merchant));
+    }
+
+    private void depositInFineract(String key, long amount) {
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/31/transactions/external-id/" + key))
+                .willReturn(okJson("{\"id\":77,\"transactionType\":{\"value\":\"Deposit\"},\"entryType\":\"CREDIT\","
+                        + "\"amount\":" + amount + ".000000,\"reversed\":false}")));
+    }
+
+    private void balanceInFineract(long balance) {
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/31")).willReturn(okJson(
+                "{\"id\":31,\"summary\":{\"accountBalance\":" + balance + ".000000}}")));
+    }
+
     // --- accounts ---
 
     @Test
@@ -515,7 +596,7 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     }
 
     private void makeDue(UUID merchant) {
-        jdbc.sql("update fineract_merchant_accounts set next_attempt_at = now() where merchant_id = :m")
+        jdbc.sql("update fineract_merchant_accounts set next_attempt_at = now() - interval '1 minute' where merchant_id = :m")
                 .param("m", merchant).update();
     }
 }

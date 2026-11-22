@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,8 +14,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mobilemoney.gateway.accounting.AccountingCheck;
+import com.mobilemoney.gateway.accounting.AccountingCheckResults;
 import com.mobilemoney.gateway.accounting.MerchantBalances;
 import com.mobilemoney.gateway.accounting.MerchantStatements;
+import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.payment.PaymentStatusService;
 import com.mobilemoney.gateway.reconciliation.ReconciliationReportService;
@@ -36,12 +41,14 @@ class AdminReconciliationController {
     private final MerchantBalances balances;
     private final MerchantStatements statements;
     private final MerchantService merchants;
+    private final ObjectProvider<AccountingCheck> accountingCheck;
     private final Clock clock;
 
     AdminReconciliationController(ReconciliationService reconciliation, ReconciliationReportService reports,
                                   PaymentStatusService status, MerchantBalances balances,
                                   MerchantStatements statements, MerchantService merchants,
-                                  Clock clock) {
+                                  ObjectProvider<AccountingCheck> accountingCheck, Clock clock) {
+        this.accountingCheck = accountingCheck;
         this.reconciliation = reconciliation;
         this.reports = reports;
         this.status = status;
@@ -58,6 +65,20 @@ class AdminReconciliationController {
         return reports.forDay(date != null ? date : LocalDate.now(clock.withZone(ZoneOffset.UTC)));
     }
 
+    /**
+     * Runs the gateway ↔ Fineract check now for {@code date} (default: yesterday, Africa/Kampala), replacing that
+     * day's stored result. 409 when Fineract is not enabled. Can take a while: it reads every open account.
+     */
+    @PostMapping({"/api/admin/reconciliation/accounting-check", "/api/ui/admin/reconciliation/accounting-check"})
+    AccountingCheckResults.CheckRun accountingCheck(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        AccountingCheck check = accountingCheck.getIfAvailable();
+        if (check == null) {
+            throw new ApiException(ErrorCode.CONFLICT, "Fineract is not enabled on this gateway");
+        }
+        return check.run(date != null ? date : check.yesterday());
+    }
+
     /** Runs a reconciliation pass now instead of waiting for the schedule. */
     @PostMapping({"/api/admin/reconciliation/run", "/api/ui/admin/reconciliation/run"})
     ReconciliationService.RunResult run() {
@@ -72,7 +93,7 @@ class AdminReconciliationController {
 
     /**
      * Deprecated: the ledger is retired (phase D). Settlement balance and payments, in the old shape; use
-     * {@code /api/ui/admin/merchants/{id}/balances} and {@code .../statement}. Removed in phase E.
+     * {@code /api/ui/admin/merchants/{id}/balances} and {@code .../statement}. Removed once the UI has applied brief 0004.
      */
     @Deprecated(forRemoval = true)
     @SuppressWarnings("removal")

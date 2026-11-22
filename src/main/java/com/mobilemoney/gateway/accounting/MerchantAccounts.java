@@ -128,6 +128,14 @@ public class MerchantAccounts {
                 .update();
     }
 
+    /** Every OPEN account. */
+    @Transactional(readOnly = true)
+    public List<Row> open() {
+        return jdbc.sql("select * from fineract_merchant_accounts where status = 'OPEN' order by id")
+                .query(MerchantAccounts::row)
+                .list();
+    }
+
     /** OPEN accounts whose balance was never read, or not since {@code before}; the stalest first. */
     @Transactional(readOnly = true)
     public List<Row> staleBalances(Instant before, int limit) {

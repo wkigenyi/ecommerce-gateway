@@ -209,7 +209,14 @@ Admin:
   - `overduePending`: past the timeout but unresolved, so the job is not keeping up.
   - `lateResults`: expired payments that later got a final result.
   - `missingAccountingEntries`: successful LIVE payments that should be booked (aggregator, or direct with a fee)
-    but have no accounting entry. Also sent as `missingLedgerCredits`, its old name, until phase E.
+    but have no accounting entry. Also sent as `missingLedgerCredits`, its old name, until the UI reads the new
+    one (brief 0004).
+  - `accounting` (with Fineract enabled): `check`, the stored gateway ↔ Fineract check for that day (every
+    POSTED booking found in Fineract by its key with the same amount and its totals equal to its payments; every
+    open account's Fineract balance equal to what the gateway posted), and, live whatever the day,
+    `stuckBookings` (DEAD, or PENDING over 2 hours) and `openDays` (a day over but never booked).
+- `POST /api/admin/reconciliation/accounting-check?date=` runs that check now (default: yesterday,
+  Africa/Kampala; it also runs daily at 01:00 Kampala) and replaces the day's result.
   - `successfulWithoutProviderTransactionId`
 
   Yesterday's report is logged every day at 00:15 UTC, as a warning when it has issues.
@@ -233,7 +240,7 @@ to us).
   `GET /api/ui/admin/merchants/{id}/fineract-transactions?product=&page=&size=` (the account as Fineract has
   it, read on demand).
 - `GET /api/admin/merchants/{id}/ledger` is deprecated (the `ledger_entries` table is gone): it returns the
-  settlement balance and payments in the old shape until phase E.
+  settlement balance and payments in the old shape until the UI has moved (brief 0004).
 
 ## Web UI
 

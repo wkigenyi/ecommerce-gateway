@@ -170,7 +170,7 @@ shows one line per day and provider.
 
 V6 turned each existing CREDIT into an entry, booked with its day on the first run. V8 (phase D) copies any
 credit still missing one and drops the table; `LedgerService` is gone. The admin `/ledger` endpoint and the
-report's `missingLedgerCredits` name stay, served from entries, until the UI has moved (removed in phase E).
+report's `missingLedgerCredits` name stay, served from entries, until the UI has moved (brief 0004); they are then removed.
 
 ## 5. Direct merchant billing
 
@@ -207,8 +207,17 @@ once the EFRIS integration exists.
 Three-way, daily:
 
 1. **Provider statement ↔ gateway:** every SUCCESSFUL payment appears on the MTN or Airtel statement and the reverse.
-2. **Gateway ↔ Fineract:** every POSTED booking exists in Fineract by `externalId`, with the same amounts, and
-   equals the sum of its entries; no booking has stayed `PENDING` past a threshold, and no day is left open.
+2. **Gateway ↔ Fineract** (phase E): every POSTED booking exists in Fineract (the deposit by `externalId`, a
+   fee-only booking by its transaction id) with the same amount, not reversed, and equals the sum of its entries;
+   every open account's Fineract balance equals the net of the bookings posted to it; no booking is DEAD or has
+   stayed `PENDING` over 2 hours, and no day is left open.
+   - The Fineract part runs at 01:00 Kampala (or on demand) and is stored per day, so the report never waits on
+     Fineract. Each booking is checked until it passes once (`verified_at`), so late and retried bookings are
+     covered too.
+   - A balance difference is usually something booked in Fineract by hand. It stays in the report until the
+     gateway knows about it (payouts, phase G) or it is put right.
+   - A booking posted while its account is read could look like a difference, so the expected balance is taken
+     before and after the read, and only a difference from both is reported.
 3. **Fineract ↔ statement:** wallet GL balances (1100, 1110) match the statement closing balances, allowing for
    provider charges.
 
@@ -264,7 +273,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | B | Merchant client and accounts in Fineract on create and on mode change; backfill. **Done** | Merchant page shows the Fineract account(s) (brief 0002) |
 | C | Fee plans; fee computed at success; day bookings (outbox and worker) for aggregator and direct payments; load test (Q3). **Done** | Fee plan on merchant settings; fee and booking on payment detail (brief 0003) |
 | D | Balances from Fineract (`asOf`) plus what is not booked yet; statements; retire `ledger_entries`. **Done** | Balance cards and statements (brief 0004) |
-| E | Reconciliation: gateway ↔ Fineract checks in the daily report; remove the deprecated `/ledger` and `missingLedgerCredits` | Report sections |
+| E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**, except removing the deprecated `/ledger` and `missingLedgerCredits`, which waits for the UI to apply brief 0004 | Report sections (brief 0005) |
 | F | Invoices, reminders, the "initiation blocked" flag | Invoices list, billing banner in the portal |
 | G | Payouts and settlement batches (manual recording) | Payouts screens |
 
