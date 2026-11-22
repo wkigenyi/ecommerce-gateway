@@ -2,11 +2,17 @@ package com.mobilemoney.gateway.merchant;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import jakarta.persistence.criteria.Predicate;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -118,6 +124,27 @@ public class MerchantService {
     @Transactional(readOnly = true)
     public Page<Merchant> list(Pageable pageable) {
         return merchants.findAll(pageable);
+    }
+
+    /** Merchant list filters; every field is optional. {@code q} matches part of the code or name, any case. */
+    public record ListFilter(String q, MerchantStatus status, AccountMode accountMode) {}
+
+    @Transactional(readOnly = true)
+    public Page<Merchant> list(ListFilter filter, Pageable pageable) {
+        Specification<Merchant> spec = (root, query, cb) -> {
+            List<Predicate> where = new ArrayList<>();
+            if (filter.status() != null) where.add(cb.equal(root.get("status"), filter.status()));
+            if (filter.accountMode() != null) where.add(cb.equal(root.get("accountMode"), filter.accountMode()));
+            String q = filter.q() == null ? "" : filter.q().strip().toLowerCase(Locale.ROOT);
+            if (!q.isEmpty()) {
+                String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+                where.add(cb.or(
+                        cb.like(cb.lower(root.get("code")), like, '\\'),
+                        cb.like(cb.lower(root.get("name")), like, '\\')));
+            }
+            return cb.and(where.toArray(Predicate[]::new));
+        };
+        return merchants.findAll(spec, pageable);
     }
 
     /** Plaintext webhook signing secret, for the webhook dispatcher. */

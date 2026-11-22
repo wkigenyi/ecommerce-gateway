@@ -170,6 +170,31 @@ class MerchantOnboardingIntegrationTest extends IntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void listFiltersBySearchStatusAndAccountMode() throws Exception {
+        // A unique token keeps other tests' merchants out of the results.
+        String token = UUID.randomUUID().toString().substring(0, 8);
+        String aggregator = createMerchant("flt-" + token + "-agg", "AGGREGATOR").at("/merchant/id").asString();
+        String direct = createMerchant("flt-" + token + "-dir", "DIRECT").at("/merchant/id").asString();
+        mvc.perform(patch("/api/admin/merchants/{id}", direct).with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SUSPENDED\"}"))
+                .andExpect(status().isOk());
+
+        // q matches part of the code, any case.
+        mvc.perform(get("/api/admin/merchants").with(admin()).param("q", "FLT-" + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(2));
+        mvc.perform(get("/api/admin/merchants").with(admin()).param("q", token).param("accountMode", "DIRECT"))
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(direct));
+        mvc.perform(get("/api/admin/merchants").with(admin()).param("q", token).param("status", "ACTIVE"))
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(aggregator));
+        // "_" and "%" are literal, not wildcards.
+        mvc.perform(get("/api/admin/merchants").with(admin()).param("q", "flt_" + token))
+                .andExpect(jsonPath("$.totalItems").value(0));
+    }
+
     private JsonNode createMerchant(String code, String mode) throws Exception {
         String body = """
                 {"code":"%s","name":"Test %s","accountMode":"%s","webhookUrl":"https://merchant.example/hooks"}

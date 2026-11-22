@@ -31,8 +31,10 @@ import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantWithSecretResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.UpdateMerchantRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.WebhookSecretResponse;
 import com.mobilemoney.gateway.common.web.PageResponse;
+import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.ApiKeyService;
 import com.mobilemoney.gateway.merchant.MerchantService;
+import com.mobilemoney.gateway.merchant.MerchantStatus;
 import com.mobilemoney.gateway.merchant.ProviderCredentialService;
 import com.mobilemoney.gateway.provider.ProviderCode;
 
@@ -64,9 +66,13 @@ class AdminMerchantController {
 
     @GetMapping
     PageResponse<MerchantResponse> list(@RequestParam(defaultValue = "0") int page,
-                                        @RequestParam(defaultValue = "50") int size) {
+                                        @RequestParam(defaultValue = "50") int size,
+                                        @RequestParam(required = false) String q,
+                                        @RequestParam(required = false) MerchantStatus status,
+                                        @RequestParam(required = false) AccountMode accountMode) {
         var pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 200), Sort.by("createdAt").descending());
-        return PageResponse.of(merchants.list(pageable), MerchantResponse::of);
+        var filter = new MerchantService.ListFilter(q, status, accountMode);
+        return PageResponse.of(merchants.list(filter, pageable), MerchantResponse::of);
     }
 
     @GetMapping("/{id}")
