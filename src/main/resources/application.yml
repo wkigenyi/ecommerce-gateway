@@ -149,6 +149,12 @@ gateway:
     invoice-due-days: ${INVOICE_DUE_DAYS:14}
     grace-days: ${INVOICE_GRACE_DAYS:7}
     credit-limit: ${BILLING_CREDIT_LIMIT:500000}
+  settlement:
+    # Payouts to aggregator merchants, recorded by hand in settlement batches. Per merchant: schedule and minimum.
+    minimum-payout: ${PAYOUT_MINIMUM:50000}
+    default-schedule: ${PAYOUT_SCHEDULE:WEEKLY}
+    # Four eyes on money going out: another admin approves a batch than the one who made it.
+    require-second-approver: ${PAYOUT_SECOND_APPROVER:true}
   dashboard:
     # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}

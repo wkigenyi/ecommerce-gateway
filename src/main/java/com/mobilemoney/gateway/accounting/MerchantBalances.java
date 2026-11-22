@@ -30,8 +30,9 @@ public class MerchantBalances {
 
     /**
      * {@code credits} / {@code debits}: the gateway's totals for the account: money in (gross amounts collected;
-     * invoice payments received) and fees and VAT. {@code pendingPayments} counts both kinds not in the books yet. {@code balance} = {@code booked} + {@code pending}; it also reflects anything booked in Fineract by hand
-     * (payouts, adjustments), which the gateway totals do not.
+     * invoice payments received) and money out (fees and VAT; payouts). {@code pendingPayments} counts payments,
+     * invoice payments and payouts not in the books yet. {@code balance} = {@code booked} + {@code pending}; it also
+     * reflects anything booked in Fineract by hand (adjustments), which the gateway totals do not.
      */
     public record AccountBalance(SavingsProduct product, String currency, long balance, long booked, long pending,
                                  int pendingPayments, long credits, long debits, Instant asOf,
@@ -65,13 +66,14 @@ public class MerchantBalances {
                             left join accts a on a.product = en.product
                             where en.merchant_id = :m
                             union all
-                            -- money a merchant paid towards its fees
-                            select ip.product, ip.amount, 0, 0, ip.currency,
+                            -- money a merchant paid towards its fees (in), and payouts (out, as a debit)
+                            select ip.product, case when ip.kind = 'PAYOUT' then 0 else ip.amount end,
+                                   case when ip.kind = 'PAYOUT' then ip.amount else 0 end, 0, ip.currency,
                                    (ip.status <> 'POSTED' or a.balance_synced_at is null
                                     or ip.posted_at > a.balance_synced_at) as pending
                             from accounting_bookings ip
                             left join accts a on a.product = ip.product
-                            where ip.merchant_id = :m and ip.kind = 'INVOICE_PAYMENT'
+                            where ip.merchant_id = :m and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT')
                         )
                         select p.product, a.status, a.fineract_account_no, a.fineract_balance, a.balance_synced_at,
                                coalesce(sum(e.amount - e.fee - e.vat) filter (where e.pending), 0) as pending,

@@ -152,6 +152,28 @@ public class AccountingBookings {
     }
 
     /**
+     * Queues a payout to an AGGREGATOR merchant: a withdrawal from its settlement account, due now. The key is
+     * {@code po-<payout line id, base64url>}. Returns the booking id.
+     */
+    @Transactional
+    public long queuePayout(UUID payoutLineId, UUID merchantId, long amount, String currency, PaymentChannel channel,
+                            String receipt, LocalDate day) {
+        Timestamp now = Timestamp.from(clock.instant());
+        return jdbc.sql("""
+                        insert into accounting_bookings (booking_key, kind, merchant_id, product, value_date, seq,
+                                                         payment_count, amount, fee, vat, currency, status,
+                                                         next_attempt_at, created_at, channel, receipt)
+                        values (:key, 'PAYOUT', :m, 'MERCHANT_SETTLEMENT', :day, 1, 0, :amount, 0, 0,
+                                :currency, 'PENDING', :now, :now, :channel, :receipt)
+                        returning id
+                        """)
+                .param("key", "po-" + base64(payoutLineId)).param("m", merchantId).param("day", Date.valueOf(day))
+                .param("amount", amount).param("currency", currency).param("now", now)
+                .param("channel", channel.name()).param("receipt", receipt)
+                .query(Long.class).single();
+    }
+
+    /**
      * The booking's key: {@code <yyyymmdd>-<S|B><M|A|F><seq>-<merchant id, base64url>}, e.g.
      * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Short because
      * Fineract keeps an {@code Idempotency-Key} (this key plus a step such as {@code :deposit}) in 50 characters.

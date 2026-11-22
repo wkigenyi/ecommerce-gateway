@@ -174,7 +174,8 @@ public class AccountingPostingJob {
             var booking = new FineractPoster.Booking(b.key(), account.fineractAccountId(), deposit ? b.amount() : 0,
                     deposit ? channel(b) : null, receipt,
                     b.kind() == AccountingEntries.Kind.AGGREGATOR_PAYMENT ? FeeCharge.COLLECTION_FEE
-                            : FeeCharge.PLATFORM_FEE, b.fee(), b.vat(), date);
+                            : FeeCharge.PLATFORM_FEE, b.fee(), b.vat(), date,
+                    b.kind() == AccountingEntries.Kind.PAYOUT);
             Long tx = poster.post(booking, catalog);
             bookings.markPosted(b.id(), tx);
             posted.increment();

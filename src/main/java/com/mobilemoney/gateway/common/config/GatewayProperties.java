@@ -20,7 +20,8 @@ public record GatewayProperties(
         RateLimits rateLimits,
         Security security,
         Fineract fineract,
-        Billing billing) {
+        Billing billing,
+        Settlement settlement) {
 
     /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
@@ -89,6 +90,18 @@ public record GatewayProperties(
             @DefaultValue("14") int invoiceDueDays,
             @DefaultValue("7") int graceDays,
             @DefaultValue("500000") long creditLimit) {}
+
+    /**
+     * Payouts to AGGREGATOR merchants.
+     *
+     * @param minimumPayout         default smallest payout (UGX); a merchant with less available waits
+     * @param defaultSchedule       DAILY, WEEKLY or MONTHLY: how often a merchant is due a payout by default
+     * @param requireSecondApprover a batch must be approved by another admin than the one who created it
+     */
+    public record Settlement(
+            @DefaultValue("50000") long minimumPayout,
+            @DefaultValue("WEEKLY") String defaultSchedule,
+            @DefaultValue("true") boolean requireSecondApprover) {}
 
     public record FeeDefaults(int percentBps, long minFee, Long maxFee) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}

@@ -30,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -559,6 +560,170 @@ class FineractJobsIntegrationTest extends IntegrationTest {
                 .andExpect(status().isOk());
         assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
         assertThat(checks.unverified(5000)).noneMatch(b -> b.id() == id);
+    }
+
+    // --- payouts ---
+
+    @Test
+    void aSettlementBatchPaysAMerchantAndBooksTheWithdrawal() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 51);
+        String m = merchant.toString();
+        // A booked day: 123,711 collected less 3,711 in fees = 120,000 owed, in the books.
+        entry(shop, "MTN", CLOSED_DAY, 123_711, 3_711, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(6001))));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/51")).willReturn(okJson(
+                "{\"id\":51,\"summary\":{\"accountBalance\":120000.000000}}")));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        String second = newUser(UserRole.ADMIN, null);
+
+        // No payout details yet: not payable.
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/payouts/candidates").with(admin()))
+                .andExpect(jsonPath("$[?(@.merchantId == '" + m + "')].reason").value(
+                        org.hamcrest.Matchers.hasItem("No payout details")))
+                .andExpect(jsonPath("$[?(@.merchantId == '" + m + "')].available").value(
+                        org.hamcrest.Matchers.hasItem(120_000)));
+        createBatch(m).andExpect(status().isConflict());
+
+        // Payout details: validated, then saved (and the change kept with who made it).
+        putPayout(m, "{\"method\":\"MTN_WALLET\",\"accountName\":\"Shop Ltd\",\"msisdn\":\"0752123456\"}")
+                .andExpect(status().isBadRequest());
+        putPayout(m, "{\"method\":\"BANK\",\"accountName\":\"Shop Ltd\",\"bankName\":\"Stanbic\"}")
+                .andExpect(status().isBadRequest());
+        putPayout(m, "{\"method\":\"BANK\",\"accountName\":\"Shop Ltd\",\"bankName\":\"Stanbic\","
+                + "\"bankBranch\":\"Kampala Road\",\"accountNumber\":\"9030 0123 4567\",\"schedule\":\"WEEKLY\","
+                + "\"minimumPayout\":100000}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.accountNumber").value("903001234567"))
+                .andExpect(jsonPath("$.settings.minimumPayout").value(100_000))
+                .andExpect(jsonPath("$.settings.updatedBy").value(ADMIN_USER))
+                .andExpect(jsonPath("$.available").value(120_000));
+        assertThat(jdbc.sql("select count(*) from merchant_payout_settings_history where merchant_id = :m")
+                .param("m", merchant).query(Long.class).single()).isEqualTo(1);
+
+        // Proposed with everything available; trimmed to 100,000. The rest stays available.
+        String batch = parse(createBatch(m)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.batch.status").value("DRAFT"))
+                .andExpect(jsonPath("$.batch.number").value(org.hamcrest.Matchers.startsWith("SB-")))
+                .andExpect(jsonPath("$.lines[0].amount").value(120_000))
+                .andExpect(jsonPath("$.lines[0].bankName").value("Stanbic"))
+                .andReturn().getResponse().getContentAsString()).at("/batch/id").asString();
+        String line = lineId(batch);
+        setLineAmount(batch, line, 150_000).andExpect(status().isBadRequest());
+        setLineAmount(batch, line, 100_000).andExpect(status().isOk())
+                .andExpect(jsonPath("$.batch.total").value(100_000));
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/merchants/{id}/payout-settings", m).with(admin()))
+                .andExpect(jsonPath("$.available").value(20_000));
+        // The same money can't go in a second batch while this one is open.
+        createBatch(m).andExpect(status().isConflict());
+
+        // Four eyes: not approved by whoever proposed it.
+        mvc.perform(post("/api/admin/settlement-batches/{id}/approve", batch).with(admin()))
+                .andExpect(status().isConflict());
+        approveAs(second, batch).andExpect(status().isOk())
+                .andExpect(jsonPath("$.batch.status").value("APPROVED"));
+        String csv = mvc.perform(MockMvcRequestBuilders.get("/api/admin/settlement-batches/{id}/export.csv", batch)
+                        .with(admin()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv).contains("Stanbic", "Kampala Road", "903001234567", ",100000,UGX,");
+
+        // Paid: the batch completes and the withdrawal is booked in Fineract.
+        mvc.perform(post("/api/admin/settlement-batches/{id}/lines/{line}/paid", batch, line).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reference\":\"STB-TRF-1\",\"paidOn\":\""
+                                + LocalDate.now(ZoneId.of("Africa/Kampala")) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batch.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.lines[0].status").value("PAID"))
+                .andExpect(jsonPath("$.lines[0].bookingKey").value(org.hamcrest.Matchers.startsWith("po-")));
+        fineract.resetRequests();
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/51")).willReturn(okJson(
+                "{\"id\":51,\"summary\":{\"accountBalance\":20000.000000}}")));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$.length()", equalTo("1")))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/51/transactions?command=withdrawal")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":100000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"paymentTypeId\":"
+                        + setup.catalog().orElseThrow().paymentType(PaymentChannel.BANK_TRANSFER) + ",")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"receiptNumber\":\"STB-TRF-1\""))));
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/balance").header("Authorization", shop.bearer()))
+                .andExpect(jsonPath("$.balances[0].balance").value(20_000))
+                .andExpect(jsonPath("$.balances[0].debits").value(103_711));
+
+        // The check agrees: 120,000 in, 100,000 out.
+        String key = parse(mvc.perform(MockMvcRequestBuilders.get("/api/admin/settlement-batches/{id}", batch)
+                .with(admin())).andReturn().getResponse().getContentAsString()).at("/lines/0/bookingKey").asString();
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/51/transactions/external-id/" + key))
+                .willReturn(okJson("{\"id\":6001,\"transactionType\":{\"value\":\"Withdrawal\"},"
+                        + "\"entryType\":\"DEBIT\",\"amount\":100000.000000,\"reversed\":false}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/51/transactions/external-id/"
+                + AccountingBookings.key(merchant, SavingsProduct.MERCHANT_SETTLEMENT, "MTN", CLOSED_DAY, 1)))
+                .willReturn(okJson("{\"id\":6000,\"transactionType\":{\"value\":\"Deposit\"},"
+                        + "\"entryType\":\"CREDIT\",\"amount\":123711.000000,\"reversed\":false}")));
+        mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
+                .with(admin())).andExpect(status().isOk());
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
+
+        // The merchant sees its payout, with the account number masked.
+        String user = newUser(UserRole.MERCHANT, merchant);
+        mvc.perform(MockMvcRequestBuilders.get("/api/ui/portal/payouts")
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.accountNumber").value("••••••4567"))
+                .andExpect(jsonPath("$.settings.updatedBy").doesNotExist())
+                .andExpect(jsonPath("$.available").value(20_000))
+                .andExpect(jsonPath("$.items[0].status").value("PAID"))
+                .andExpect(jsonPath("$.items[0].reference").value("STB-TRF-1"));
+
+        // Under the minimum: not in an automatic batch. Asked for by name it is; a payout that fails gives the
+        // money back, and so does a cancelled batch.
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/payouts/candidates").with(admin()))
+                .andExpect(jsonPath("$[?(@.merchantId == '" + m + "')].reason").value(
+                        org.hamcrest.Matchers.hasItem("Under the minimum payout")));
+        String failing = parse(createBatch(m).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).at("/batch/id").asString();
+        approveAs(second, failing).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/settlement-batches/{id}/lines/{line}/failed", failing, lineId(failing))
+                        .with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Account closed\"}"))
+                .andExpect(jsonPath("$.batch.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.lines[0].status").value("FAILED"));
+        String cancelled = parse(createBatch(m).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).at("/batch/id").asString();
+        mvc.perform(post("/api/admin/settlement-batches/{id}/cancel", cancelled).with(admin()))
+                .andExpect(jsonPath("$.batch.status").value("CANCELLED"));
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/merchants/{id}/payout-settings", m).with(admin()))
+                .andExpect(jsonPath("$.available").value(20_000));
+    }
+
+    private ResultActions createBatch(String merchantId) throws Exception {
+        return mvc.perform(post("/api/admin/settlement-batches").with(admin()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"merchantIds\":[\"" + merchantId + "\"]}"));
+    }
+
+    private ResultActions approveAs(String adminUserId, String batch) throws Exception {
+        return mvc.perform(post("/api/ui/admin/settlement-batches/{id}/approve", batch)
+                .header("Authorization", "Bearer test-ui-token").header("X-UI-User", adminUserId));
+    }
+
+    private String lineId(String batch) throws Exception {
+        return parse(mvc.perform(MockMvcRequestBuilders.get("/api/admin/settlement-batches/{id}", batch)
+                .with(admin())).andReturn().getResponse().getContentAsString()).at("/lines/0/id").asString();
+    }
+
+    private ResultActions putPayout(String merchantId, String body) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.put("/api/admin/merchants/{id}/payout-settings", merchantId)
+                .with(admin()).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions setLineAmount(String batch, String line, long amount) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.patch("/api/admin/settlement-batches/{id}/lines/{line}", batch, line)
+                .with(admin()).contentType(MediaType.APPLICATION_JSON).content("{\"amount\":" + amount + "}"));
     }
 
     // --- accounts ---

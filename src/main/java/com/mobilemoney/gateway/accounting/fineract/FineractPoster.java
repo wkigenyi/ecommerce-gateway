@@ -32,10 +32,16 @@ public class FineractPoster {
     private static final String DUPLICATE_EXTERNAL_ID = "uk_m_sat_external_id";
 
     /**
-     * What to book. {@code deposit} 0 books fees only; {@code channel} is then unused. Amounts are whole UGX.
+     * What to book. {@code deposit} 0 books fees only; {@code channel} is then unused. With {@code withdrawal} the
+     * {@code deposit} amount is taken out instead (a payout). Amounts are whole UGX.
      */
     public record Booking(String key, long accountId, long deposit, PaymentChannel channel, String receiptNumber,
-                          FeeCharge feeCharge, long fee, long vat, LocalDate date) {}
+                          FeeCharge feeCharge, long fee, long vat, LocalDate date, boolean withdrawal) {
+        public Booking(String key, long accountId, long deposit, PaymentChannel channel, String receiptNumber,
+                       FeeCharge feeCharge, long fee, long vat, LocalDate date) {
+            this(key, accountId, deposit, channel, receiptNumber, feeCharge, fee, vat, date, false);
+        }
+    }
 
     static final int MAX_KEY = 42;
 
@@ -46,12 +52,12 @@ public class FineractPoster {
     }
 
     /**
-     * Books it. Returns the Fineract id of the deposit transaction, or of the last fee payment for a fee-only
-     * booking, or null when there was nothing to book. Throws {@link FineractException} when Fineract refuses or
+     * Books it. Returns the Fineract id of the deposit (or withdrawal) transaction, or of the last fee payment for a
+     * fee-only booking, or null when there was nothing to book. Throws {@link FineractException} when Fineract refuses or
      * cannot be reached ({@link FineractException#retryable()} says which).
      */
     public Long post(Booking b, FineractCatalog catalog) {
-        if (b.key().length() > MAX_KEY) {
+        if (b.key().length() > (b.withdrawal() ? MAX_KEY - 3 : MAX_KEY)) {
             // Fineract stores an Idempotency-Key (key + ":deposit" etc.) in 50 characters.
             throw new IllegalArgumentException("Booking key longer than " + MAX_KEY + " characters: " + b.key());
         }
@@ -68,8 +74,9 @@ public class FineractPoster {
                 body.put("receiptNumber", b.receiptNumber());
             }
             depositRequest = requests.size() + 1;
-            requests.add(new BatchRequest(depositRequest, null, "POST", account + "/transactions?command=deposit",
-                    body, b.key() + ":deposit"));
+            String command = b.withdrawal() ? "withdrawal" : "deposit";
+            requests.add(new BatchRequest(depositRequest, null, "POST", account + "/transactions?command=" + command,
+                    body, b.key() + ":" + command));
         }
         addCharge(requests, account, catalog.charge(b.feeCharge()), b.fee(), date, b.key() + ":fee");
         addCharge(requests, account, catalog.charge(FeeCharge.VAT_ON_FEES), b.vat(), date, b.key() + ":vat");

@@ -212,6 +212,18 @@ report's `missingLedgerCredits` name stay, served from entries, until the UI has
   books the withdrawal. Automated payouts come later.
 - Money becomes available for payout only once the provider statement shows it reached our wallet (see 7).
 
+*As built (phase G):*
+- Payout details are set by admins only (bank account or MTN wallet), each change kept with who made it;
+  merchants see them masked. A batch needs a second admin to approve it (`require-second-approver`, on by
+  default, off in the dev profile).
+- Until provider statements are imported (7.1, 7.3), "available" is what is in the books: the Fineract
+  settlement balance as last read, less payouts not booked yet and less payouts in an open batch. Today's payments
+  wait for their day to be booked.
+- A paid payout books a Fineract withdrawal (`po-<line>` key, payment type bank transfer or MTN disbursement),
+  through the booking job; the daily check verifies it, and the balance check counts it.
+- No payout fee yet (the `Payout fee` charge exists, unused). No Airtel wallet payouts: there is no Airtel
+  disbursement wallet in the chart of accounts.
+
 ## 7. Reconciliation
 
 Three-way, daily:
@@ -243,7 +255,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 | Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? | Tax adviser |
 | Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). | Legal |
 | Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. | You |
-| Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? | You |
+| Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? **Assumed** (phase G, easy to change): bank and MTN wallet; admins only, with history, and a second admin approves each batch. Please confirm. | You |
 
 ### 8.1 Q3: why payments are booked per day
 
@@ -285,6 +297,6 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | D | Balances from Fineract (`asOf`) plus what is not booked yet; statements; retire `ledger_entries`. **Done** | Balance cards and statements (brief 0004) |
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**, except removing the deprecated `/ledger` and `missingLedgerCredits`, which waits for the UI to apply brief 0004 | Report sections (brief 0005) |
 | F | Invoices, invoice payments, the "initiation blocked" flag (overdue or over the credit limit). **Done**; reminders are the portal banner only, no email/SMS yet | Invoices list, billing banner in the portal (brief 0006) |
-| G | Payouts and settlement batches (manual recording) | Payouts screens |
+| G | Payouts and settlement batches (manual recording). **Done** | Payouts screens (brief 0007) |
 
 Each phase ships on its own and leaves the books consistent.

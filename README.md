@@ -268,6 +268,37 @@ account with every successful LIVE payment.
 - Not yet: reminders by email or SMS (the portal shows what is due), a monthly minimum, and EFRIS fiscalisation
   (the invoice has the fields, filled in by hand).
 
+## Payouts (aggregator merchants)
+
+What we owe an aggregator merchant is paid out in settlement batches, recorded by hand: the gateway does not
+send the money itself yet.
+
+- **Payout details** (admins only; every change is kept with who made it): `BANK` (bank, branch, account name and
+  number) or `MTN_WALLET` (an MTN number), a schedule (`DAILY`, `WEEKLY`, `MONTHLY`; default `PAYOUT_SCHEDULE`)
+  and a minimum (default `PAYOUT_MINIMUM`, UGX 50,000).
+- **Available** is only what is in the books: the Fineract settlement balance as last read, less payouts not in it
+  yet and less payouts already in an open batch. Today's payments wait until their day is booked.
+- **Batches:**
+  - An admin proposes one (`DRAFT`): every merchant that is due by its schedule, has at least its minimum and has
+    payout details; or just the merchants named. While DRAFT, lines can be lowered or removed.
+  - Another admin approves it (`APPROVED`; `PAYOUT_SECOND_APPROVER`, on by default). The money is sent outside the
+    gateway (the CSV export is for the bank), then each line is recorded `PAID` with the bank or wallet
+    reference or `FAILED`.
+  - A paid line books a withdrawal from the merchant's settlement account in Fineract (payment type bank transfer
+    or MTN disbursement), through the booking job and the daily check. A failed line gives the money back.
+  - The batch is `COMPLETED` when no line is pending. It can be `CANCELLED` while nothing in it is paid.
+  - A merchant is in at most one open payout, so the same money is never put up twice.
+- Admin (also under `/api/ui/admin`):
+  - `GET` / `PUT /api/admin/merchants/{id}/payout-settings`.
+  - `GET /api/admin/payouts/candidates`: who would be paid, and why not.
+  - `GET` / `POST /api/admin/settlement-batches` (`{"merchantIds": [...]}` optional) and
+    `GET .../settlement-batches/{id}`, `GET .../{id}/export.csv`.
+  - `PATCH` / `DELETE .../{id}/lines/{lineId}` (`{"amount"}`, DRAFT only), and `POST .../{id}/approve`,
+    `POST .../{id}/cancel`.
+  - `POST .../{id}/lines/{lineId}/paid {"reference","paidOn"}`, `POST .../{id}/lines/{lineId}/failed {"reason"}`.
+- Portal: `GET /api/ui/portal/payouts`: the merchant's payout details (masked), available, schedule and minimum,
+  and its payouts.
+
 ## Web UI
 
 The admin console and merchant portal are a separate Next.js app, `mobile-money-ui`. This gateway serves no

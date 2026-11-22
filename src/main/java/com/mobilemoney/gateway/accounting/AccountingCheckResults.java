@@ -175,7 +175,8 @@ public class AccountingCheckResults {
     @Transactional(readOnly = true)
     public long postedNet(UUID merchantId, SavingsProduct product) {
         return jdbc.sql("""
-                        select coalesce(sum(amount - fee - vat), 0) from accounting_bookings
+                        select coalesce(sum(case when kind = 'PAYOUT' then -amount else amount - fee - vat end), 0)
+                        from accounting_bookings
                         where merchant_id = :m and product = :p and status = 'POSTED'
                         """)
                 .param("m", merchantId).param("p", product.name())

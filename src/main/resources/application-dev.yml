@@ -16,6 +16,9 @@ gateway:
     base-url: ${FINERACT_BASE_URL:http://localhost:8090/fineract-provider/api/v1}
     username: ${FINERACT_USERNAME:mifos}
     password: ${FINERACT_PASSWORD:password}
+  settlement:
+    # Locally there is usually one admin, who both makes and approves payout batches.
+    require-second-approver: ${PAYOUT_SECOND_APPROVER:false}
 
 logging:
   level:
