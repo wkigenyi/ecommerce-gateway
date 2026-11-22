@@ -299,6 +299,8 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 - Portal only: `GET /api/ui/portal/api-keys`, `POST` (`{"environment": "TEST" | "LIVE"}`, returns
   `{apiKey, key}` with the full key once) and `DELETE /api/ui/portal/api-keys/{id}` (revoke). Always the acting
   user's merchant; another merchant's key is a 404.
+- `POST /api/ui/account/password {"currentPassword","newPassword"}`: the acting user's own password (either
+  role). 204, or `400 VALIDATION_FAILED` for a wrong current password or a new one under 10 characters.
 
 ## Operations
 

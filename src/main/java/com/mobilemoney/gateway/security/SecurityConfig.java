@@ -102,6 +102,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/ui/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/ui/portal/**").hasRole("MERCHANT")
+                        // The signed-in user's own account: needs an acting user, of either role.
+                        .requestMatchers("/api/ui/account/**").hasAnyRole("ADMIN", "MERCHANT")
                         .anyRequest().hasRole(UiClientTokenFilter.ROLE))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(jsonEntryPoint(json,
