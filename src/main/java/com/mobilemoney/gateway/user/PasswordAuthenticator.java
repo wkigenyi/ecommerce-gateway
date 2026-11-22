@@ -14,7 +14,7 @@ import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 
 /**
- * Checks a username and password the same way the dashboard form login does: same user store and password
+ * Checks a username and password for the web UI sign-in the same way HTTP Basic does: same user store and password
  * encoder, and the same authentication events, so {@link LoginAttemptService} counts failures and locks the
  * username across every login path.
  */

@@ -24,11 +24,11 @@ import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.user.AppUserDetails;
-import com.mobilemoney.gateway.web.DashboardQueries;
-import com.mobilemoney.gateway.web.DashboardQueries.WebhookFilter;
-import com.mobilemoney.gateway.web.DashboardQueries.WebhookRow;
-import com.mobilemoney.gateway.web.Fmt;
-import com.mobilemoney.gateway.web.PageView;
+import com.mobilemoney.gateway.ui.query.UiQueries;
+import com.mobilemoney.gateway.ui.query.UiQueries.WebhookFilter;
+import com.mobilemoney.gateway.ui.query.UiQueries.WebhookRow;
+import com.mobilemoney.gateway.ui.query.Fmt;
+import com.mobilemoney.gateway.ui.query.PageView;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
 import com.mobilemoney.gateway.webhook.WebhookDispatcher;
 import com.mobilemoney.gateway.webhook.WebhookEnqueued;
@@ -36,7 +36,7 @@ import com.mobilemoney.gateway.webhook.WebhookEnqueuer;
 import com.mobilemoney.gateway.webhook.WebhookOutbox;
 
 /**
- * Webhook deliveries for the web UI, as on the dashboard: lists, one delivery with its signed payload, and
+ * Webhook deliveries for the web UI: lists, one delivery with its signed payload, and
  * replay. Merchant users see and replay only their own merchant's deliveries (another merchant's is a 404),
  * and manage their endpoint: URL, test event, signing secret rotation.
  */
@@ -44,7 +44,7 @@ import com.mobilemoney.gateway.webhook.WebhookOutbox;
 @RequestMapping("/api/ui")
 class UiWebhooksController {
 
-    private final DashboardQueries queries;
+    private final UiQueries queries;
     private final WebhookOutbox outbox;
     private final WebhookDispatcher dispatcher;
     private final WebhookEnqueuer enqueuer;
@@ -52,7 +52,7 @@ class UiWebhooksController {
     private final Fmt fmt;
     private final Clock clock;
 
-    UiWebhooksController(DashboardQueries queries, WebhookOutbox outbox, WebhookDispatcher dispatcher,
+    UiWebhooksController(UiQueries queries, WebhookOutbox outbox, WebhookDispatcher dispatcher,
                          WebhookEnqueuer enqueuer, MerchantService merchants, Fmt fmt, Clock clock) {
         this.queries = queries;
         this.outbox = outbox;
@@ -141,7 +141,7 @@ class UiWebhooksController {
     private PageResponse<DeliveryRow> list(WebhookFilter filter, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.clamp(size, 1, UiPaymentsController.MAX_SIZE);
-        PageView<WebhookRow> result = queries.webhooks(filter, safePage, safeSize, null);
+        PageView<WebhookRow> result = queries.webhooks(filter, safePage, safeSize);
         List<DeliveryRow> items = result.items().stream()
                 .map(r -> DeliveryRow.of(r.delivery(), r.merchantCode()))
                 .toList();

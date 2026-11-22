@@ -17,7 +17,7 @@ import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 
 /**
- * Locks a username for a while after repeated failed logins, on the dashboard form and the admin API's HTTP
+ * Locks a username for a while after repeated failed logins, on the web UI sign-in and the admin API.s HTTP
  * Basic alike (both publish Spring Security's authentication events). A locked user is refused before the
  * password is checked, so guessing gains nothing during the lockout.
  *

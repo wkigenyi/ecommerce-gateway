@@ -34,7 +34,7 @@ import com.mobilemoney.gateway.user.AppUserDetails;
  *
  * <p>Data calls also name the signed-in user in {@value #USER_HEADER} (the gateway user id from the UI's
  * session). The filter loads that user and adds their role, and the user becomes the principal, so
- * controllers scope data exactly as the dashboard does. An unknown or disabled user is a 401
+ * controllers scope data by that user (merchant users see only their merchant). An unknown or disabled user is a 401
  * {@code UI_USER_INVALID}, which tells the UI to end that session.
  */
 class UiClientTokenFilter extends OncePerRequestFilter {

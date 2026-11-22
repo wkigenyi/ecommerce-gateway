@@ -12,11 +12,6 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
-import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
-import org.springframework.security.web.header.writers.StaticHeadersWriter;
-import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,7 +28,7 @@ import com.mobilemoney.gateway.user.UserService;
  *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider),
  *       rate limited per client IP</li>
  *   <li>{@code /actuator/**} - health and info public; Prometheus with HTTP Basic (ADMIN) or a scrape token</li>
- *   <li>everything else - dashboard with form login and CSRF protection</li>
+ *   <li>everything else - OpenAPI docs public, all other paths refused</li>
  * </ol>
  */
 @Configuration(proxyBeanMethods = false)
@@ -85,7 +80,7 @@ public class SecurityConfig {
     /**
      * Server-to-server API for the web UI. The UI authenticates itself with the UI client token and names
      * the signed-in user in X-UI-User; that user's role then guards {@code /api/ui/admin/**} and
-     * {@code /api/ui/portal/**} as it guards the dashboard. Closed when no token is configured.
+     * {@code /api/ui/portal/**}. Closed when no token is configured.
      */
     @Bean
     @Order(3)
@@ -151,32 +146,22 @@ public class SecurityConfig {
     }
 
     /**
-     * Dashboard pages load only same-origin scripts and styles (htmx is vendored under /js), so they get a
-     * strict CSP. Swagger UI is left on the default headers because it needs inline styles.
+     * Everything else: the OpenAPI docs and Spring's error path are public; any other path is refused.
+     * There are no server-rendered pages, so no sessions, form login or CSRF.
      */
-    static final String DASHBOARD_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            + "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
-
     @Bean
     @Order(6)
-    SecurityFilterChain dashboard(HttpSecurity http) throws Exception {
-        RequestMatcher dashboardPages = new OrRequestMatcher(
-                PathPatternRequestMatcher.pathPattern("/"),
-                PathPatternRequestMatcher.pathPattern("/login"),
-                PathPatternRequestMatcher.pathPattern("/account/**"),
-                PathPatternRequestMatcher.pathPattern("/admin/**"),
-                PathPatternRequestMatcher.pathPattern("/portal/**"));
+    SecurityFilterChain fallback(HttpSecurity http, JsonMapper json) throws Exception {
         return http
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/login", "/error", "/css/**", "/js/**", "/favicon.ico").permitAll()
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/portal/**").hasRole("MERCHANT")
-                        .anyRequest().authenticated())
-                .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/", true).permitAll())
-                .logout(l -> l.logoutSuccessUrl("/login?logout").permitAll())
-                .headers(h -> h.addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(dashboardPages,
-                        new StaticHeadersWriter("Content-Security-Policy", DASHBOARD_CSP))))
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/error").permitAll()
+                        .anyRequest().denyAll())
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(jsonEntryPoint(json, "Not an API path"))
+                        .accessDeniedHandler(jsonAccessDenied(json)))
                 .build();
     }
 

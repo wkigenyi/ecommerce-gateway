@@ -1,11 +1,11 @@
 package com.mobilemoney.gateway.ui.api;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
@@ -101,15 +101,15 @@ class UiSessionIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void failuresShareTheLockoutWithTheDashboardLogin() throws Exception {
+    void failuresShareTheLockoutWithTheAdminApi() throws Exception {
         String username = newUser(UserRole.ADMIN, null);
         for (int i = 0; i < 5; i++) {
             signIn(username, "wrong-password").andExpect(status().isUnauthorized());
         }
-        // Locked: the right password is refused here and on the form login.
+        // Locked: the right password is refused here and on the admin API.
         signIn(username, PASSWORD).andExpect(status().isUnauthorized());
-        mvc.perform(formLogin("/login").user(username).password(PASSWORD))
-                .andExpect(redirectedUrl("/login?error"));
+        mvc.perform(get("/api/admin/merchants").with(httpBasic(username, PASSWORD)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

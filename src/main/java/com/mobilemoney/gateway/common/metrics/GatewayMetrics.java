@@ -32,7 +32,7 @@ import com.mobilemoney.gateway.provider.ProviderCode;
  *   <li>{@code gateway.webhooks.backlog} - outbox rows (status: PENDING | DEAD)</li>
  *   <li>{@code gateway.reconciliation.payments} - per run (outcome: checked | resolved | expired | error)</li>
  *   <li>{@code gateway.ratelimit.rejected} - requests refused with 429 (limiter)</li>
- *   <li>{@code gateway.auth.login.failures} - failed logins (dashboard and admin API)</li>
+ *   <li>{@code gateway.auth.login.failures} - failed logins (admin API and web UI)</li>
  * </ul>
  *
  * Tags never contain merchant ids, references or phone numbers, so cardinality stays small.
@@ -123,7 +123,7 @@ public class GatewayMetrics {
 
     public void loginFailed(boolean locked) {
         Counter.builder("gateway.auth.login.failures")
-                .description("Failed dashboard / admin API logins")
+                .description("Failed admin API / web UI logins")
                 .tag("locked", String.valueOf(locked))
                 .register(registry).increment();
     }

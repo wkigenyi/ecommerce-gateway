@@ -1,4 +1,4 @@
-package com.mobilemoney.gateway.web;
+package com.mobilemoney.gateway.ui.query;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -23,11 +23,11 @@ import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
 
 /**
- * Read-only queries behind the dashboard lists and overviews. Every query takes an optional merchant id;
- * portal controllers always pass the logged-in merchant's id, so merchants only ever see their own rows.
+ * Read-only queries behind the web UI lists and overviews. Every query takes an optional merchant id;
+ * portal endpoints always pass the signed-in merchant's id, so merchants only ever see their own rows.
  */
 @Component
-public class DashboardQueries {
+public class UiQueries {
 
     public record PaymentFilter(UUID merchantId, PaymentStatus status, ProviderCode provider, ApiEnvironment environment,
                          String q, LocalDate from, LocalDate to) {
@@ -60,13 +60,13 @@ public class DashboardQueries {
 
     private final JdbcClient jdbc;
 
-    DashboardQueries(JdbcClient jdbc) {
+    UiQueries(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
     // --- payments ---
 
-    public PageView<PaymentRow> payments(PaymentFilter f, ZoneId zone, int page, int size, String requestUri) {
+    public PageView<PaymentRow> payments(PaymentFilter f, ZoneId zone, int page, int size) {
         List<String> where = new ArrayList<>();
         Map<String, Object> params = new HashMap<>();
         if (f.merchantId() != null) {
@@ -110,9 +110,9 @@ public class DashboardQueries {
                         from payments p join merchants m on m.id = p.merchant_id
                         """ + whereSql + " order by p.created_at desc limit :limit offset :offset")
                 .params(params)
-                .query(DashboardQueries::paymentRow)
+                .query(UiQueries::paymentRow)
                 .list();
-        return new PageView<>(rows, page, size, total, requestUri);
+        return new PageView<>(rows, page, size, total);
     }
 
     /** Matches a payment id, an exact phone number, a provider reference, or part of the merchant reference. */
@@ -162,7 +162,7 @@ public class DashboardQueries {
 
     // --- webhooks ---
 
-    public PageView<WebhookRow> webhooks(WebhookFilter f, int page, int size, String requestUri) {
+    public PageView<WebhookRow> webhooks(WebhookFilter f, int page, int size) {
         String where = """
                  where (cast(:status as varchar) is null or w.status = :status)
                    and (cast(:merchantId as uuid) is null or w.merchant_id = :merchantId)
@@ -182,7 +182,7 @@ public class DashboardQueries {
                 .params(params)
                 .query((rs, i) -> new WebhookRow(delivery(rs), rs.getString("merchant_code")))
                 .list();
-        return new PageView<>(rows, page, size, total, requestUri);
+        return new PageView<>(rows, page, size, total);
     }
 
     public long webhookCount(UUID merchantId, WebhookDelivery.Status status) {

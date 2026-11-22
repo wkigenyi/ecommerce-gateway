@@ -17,14 +17,14 @@ import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.user.AppUserDetails;
-import com.mobilemoney.gateway.web.DashboardQueries;
-import com.mobilemoney.gateway.web.DashboardQueries.PaymentFilter;
-import com.mobilemoney.gateway.web.DashboardQueries.PaymentRow;
-import com.mobilemoney.gateway.web.Fmt;
-import com.mobilemoney.gateway.web.PageView;
+import com.mobilemoney.gateway.ui.query.UiQueries;
+import com.mobilemoney.gateway.ui.query.UiQueries.PaymentFilter;
+import com.mobilemoney.gateway.ui.query.UiQueries.PaymentRow;
+import com.mobilemoney.gateway.ui.query.Fmt;
+import com.mobilemoney.gateway.ui.query.PageView;
 
 /**
- * Transactions lists for the web UI, backed by the same query as the dashboard. Admin and portal paths are
+ * Transactions lists for the web UI. Admin and portal paths are
  * guarded by the acting user's role (X-UI-User); the portal list is always the user's own merchant.
  */
 @RestController
@@ -34,10 +34,10 @@ class UiPaymentsController {
     static final int DEFAULT_SIZE = 25;
     static final int MAX_SIZE = 100;
 
-    private final DashboardQueries queries;
+    private final UiQueries queries;
     private final Fmt fmt;
 
-    UiPaymentsController(DashboardQueries queries, Fmt fmt) {
+    UiPaymentsController(UiQueries queries, Fmt fmt) {
         this.queries = queries;
         this.fmt = fmt;
     }
@@ -82,7 +82,7 @@ class UiPaymentsController {
     private PageResponse<PaymentItem> list(PaymentFilter filter, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.clamp(size, 1, MAX_SIZE);
-        PageView<PaymentRow> result = queries.payments(filter, fmt.zone(), safePage, safeSize, null);
+        PageView<PaymentRow> result = queries.payments(filter, fmt.zone(), safePage, safeSize);
         List<PaymentItem> items = result.items().stream().map(this::item).toList();
         int totalPages = (int) ((result.total() + safeSize - 1) / safeSize);
         return new PageResponse<>(items, safePage, safeSize, result.total(), totalPages);

@@ -2,14 +2,12 @@ package com.mobilemoney.gateway.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
@@ -90,26 +88,25 @@ class HardeningIntegrationTest extends IntegrationTest {
     // --- login lockout ---
 
     @Test
-    void repeatedFailedLoginsLockTheAccountForFormAndBasicAuth() throws Exception {
+    void repeatedFailedLoginsLockTheAccount() throws Exception {
         String username = "lock-" + UUID.randomUUID().toString().substring(0, 8);
         AppUser u = users.create(username, "correct-password", UserRole.ADMIN, null);
         mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "correct-password")))
                 .andExpect(status().isOk());
 
         for (int i = 0; i < 5; i++) {
-            mvc.perform(formLogin("/login").user(username).password("wrong-password"))
-                    .andExpect(redirectedUrl("/login?error"));
+            mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "wrong-password")))
+                    .andExpect(status().isUnauthorized());
         }
-        // Locked: the right password is refused too, on both login paths.
-        mvc.perform(formLogin("/login").user(username).password("correct-password"))
-                .andExpect(redirectedUrl("/login?error"));
+        // Locked: the right password is refused too.
         mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "correct-password")))
                 .andExpect(status().isUnauthorized());
         assertThat(meters.find("gateway.auth.login.failures").tag("locked", "true").counter()).isNotNull();
 
         // Re-enabling the user lifts the lock.
         users.setEnabled(u.getId(), true);
-        mvc.perform(formLogin("/login").user(username).password("correct-password")).andExpect(redirectedUrl("/"));
+        mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "correct-password")))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -118,10 +115,21 @@ class HardeningIntegrationTest extends IntegrationTest {
         users.create(username, "correct-password", UserRole.ADMIN, null);
         for (int round = 0; round < 3; round++) {
             for (int i = 0; i < 4; i++) {
-                mvc.perform(formLogin("/login").user(username).password("wrong"));
+                mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "wrong")));
             }
-            mvc.perform(formLogin("/login").user(username).password("correct-password"))
-                    .andExpect(redirectedUrl("/"));
+            mvc.perform(get("/api/admin/merchants").with(httpBasic(username, "correct-password")))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    // --- non-API paths ---
+
+    @Test
+    void pathsOutsideTheApisAreRefused() throws Exception {
+        for (String path : new String[] {"/", "/login", "/admin", "/portal/payments"}) {
+            mvc.perform(get(path))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
     }
 

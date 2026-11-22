@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
  * Renders errors for the JSON API as RFC 9457 problem details with a stable {@code code}. Only applies to
- * {@code @RestController}s; dashboard pages are handled by {@code DashboardExceptionHandler}.
+ * {@code @RestController}s, which is every controller in the gateway.
  */
 @RestControllerAdvice(annotations = RestController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)

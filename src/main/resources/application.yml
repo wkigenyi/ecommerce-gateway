@@ -123,7 +123,7 @@ gateway:
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
   dashboard:
-    # Timestamps are stored in UTC and shown in this zone.
+    # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}
   rate-limits:
     enabled: ${RATE_LIMITS_ENABLED:true}

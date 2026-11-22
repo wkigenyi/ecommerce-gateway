@@ -44,7 +44,7 @@ public record Msisdn(String value) {
         return value.substring(UG_COUNTRY_CODE.length());
     }
 
-    /** Masked for logs and dashboards, e.g. {@code 256772***456}. */
+    /** Masked for logs and the web UI, e.g. {@code 256772***456}. */
     public String masked() {
         return value.substring(0, 6) + "***" + value.substring(value.length() - 3);
     }

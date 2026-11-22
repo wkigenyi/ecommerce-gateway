@@ -23,13 +23,13 @@ import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.reconciliation.ReconciliationReportService;
 import com.mobilemoney.gateway.user.AppUserDetails;
-import com.mobilemoney.gateway.web.DashboardQueries;
-import com.mobilemoney.gateway.web.DashboardQueries.StatusTotal;
-import com.mobilemoney.gateway.web.Fmt;
+import com.mobilemoney.gateway.ui.query.UiQueries;
+import com.mobilemoney.gateway.ui.query.UiQueries.StatusTotal;
+import com.mobilemoney.gateway.ui.query.Fmt;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
 
 /**
- * The numbers behind the dashboard's two overview pages: admins see today so far (dashboard time zone) across
+ * The numbers behind the two overview pages: admins see today so far (reporting time zone) across
  * all merchants; merchant users see their own last 7 days. The latest transactions come from the payments
  * endpoints.
  */
@@ -37,17 +37,17 @@ import com.mobilemoney.gateway.webhook.WebhookDelivery;
 @RequestMapping("/api/ui")
 class UiOverviewController {
 
-    /** The portal overview's window, as on the dashboard. */
+    /** The portal overview's window. */
     static final Duration PORTAL_WINDOW = Duration.ofDays(7);
 
-    private final DashboardQueries queries;
+    private final UiQueries queries;
     private final ReconciliationReportService reports;
     private final LedgerService ledger;
     private final MerchantService merchants;
     private final Fmt fmt;
     private final Clock clock;
 
-    UiOverviewController(DashboardQueries queries, ReconciliationReportService reports, LedgerService ledger,
+    UiOverviewController(UiQueries queries, ReconciliationReportService reports, LedgerService ledger,
                          MerchantService merchants, Fmt fmt, Clock clock) {
         this.queries = queries;
         this.reports = reports;

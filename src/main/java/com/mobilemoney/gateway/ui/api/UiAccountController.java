@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mobilemoney.gateway.user.AppUserDetails;
 import com.mobilemoney.gateway.user.UserService;
 
-/** The signed-in user's own account (any role), as the dashboard's "Change password" page. */
+/** The signed-in user's own account (any role): the "Change password" page. */
 @RestController
 @RequestMapping("/api/ui/account")
 class UiAccountController {
@@ -28,7 +28,7 @@ class UiAccountController {
 
     /**
      * 204 on success. A wrong current password or a too-short new one is 400 VALIDATION_FAILED with the
-     * reason, as on the dashboard. Matching "new" and "confirm" is the form's job.
+     * reason. Matching "new" and "confirm" is the form's job.
      */
     @PostMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)

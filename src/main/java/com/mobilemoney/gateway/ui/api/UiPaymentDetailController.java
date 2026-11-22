@@ -23,32 +23,32 @@ import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.payment.PaymentStatusService;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.user.AppUserDetails;
-import com.mobilemoney.gateway.web.DashboardQueries;
-import com.mobilemoney.gateway.web.DashboardQueries.EventRow;
-import com.mobilemoney.gateway.web.DashboardQueries.WebhookFilter;
+import com.mobilemoney.gateway.ui.query.UiQueries;
+import com.mobilemoney.gateway.ui.query.UiQueries.EventRow;
+import com.mobilemoney.gateway.ui.query.UiQueries.WebhookFilter;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
-import com.mobilemoney.gateway.web.Fmt;
+import com.mobilemoney.gateway.ui.query.Fmt;
 
 /**
- * One payment for the web UI, as the dashboard's detail pages show it. Admins get everything, including the
+ * One payment for the web UI's detail pages. Admins get everything, including the
  * raw event log and provider internals; merchant users get their own payments only, with the status history
- * but not provider calls (the portal page's rule), and admin-only fields left null.
+ * but not provider calls, and admin-only fields left null.
  */
 @RestController
 @RequestMapping("/api/ui")
 class UiPaymentDetailController {
 
-    /** Deliveries listed with a payment, as on the dashboard. */
+    /** Deliveries listed with a payment. */
     static final int MAX_DELIVERIES = 50;
 
     private final PaymentRepository payments;
     private final MerchantService merchants;
     private final PaymentStatusService paymentStatus;
-    private final DashboardQueries queries;
+    private final UiQueries queries;
     private final Fmt fmt;
 
     UiPaymentDetailController(PaymentRepository payments, MerchantService merchants,
-                              PaymentStatusService paymentStatus, DashboardQueries queries, Fmt fmt) {
+                              PaymentStatusService paymentStatus, UiQueries queries, Fmt fmt) {
         this.payments = payments;
         this.merchants = merchants;
         this.paymentStatus = paymentStatus;
@@ -89,8 +89,7 @@ class UiPaymentDetailController {
                         admin && e.detail() != null ? fmt.prettyJson(e.detail()) : null, e.createdAt()))
                 .toList();
         List<DeliveryItem> deliveries = queries
-                .webhooks(new WebhookFilter(admin ? null : p.getMerchantId(), null, p.getId()), 0, MAX_DELIVERIES,
-                        null)
+                .webhooks(new WebhookFilter(admin ? null : p.getMerchantId(), null, p.getId()), 0, MAX_DELIVERIES)
                 .items().stream()
                 .map(w -> DeliveryItem.of(w.delivery()))
                 .toList();

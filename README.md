@@ -17,7 +17,7 @@ docker compose up -d postgres          # Postgres on localhost:5433
 
 The `dev` profile enables the mock provider and creates an admin user `admin` / `admin123`.
 
-- Dashboard: http://localhost:8080/ (sign in as `admin` / `admin123`)
+- Web UI: run `mobile-money-ui` against this gateway and sign in as `admin` / `admin123`
 - Health: http://localhost:8080/actuator/health
 - API docs: http://localhost:8080/swagger-ui
 - Webhook sink (echoes requests, see `docker compose logs -f webhook-sink`): http://localhost:8081
@@ -218,39 +218,17 @@ for settlements and refunds are not implemented yet.
 - Merchant: `GET /api/v1/balance` → `{"accountMode":"AGGREGATOR","balances":[{"currency":"UGX","credits":…,"debits":0,"balance":…}]}`
 - Admin: `GET /api/admin/merchants/{id}/ledger?page=&size=` (balances and entries)
 
-## Dashboard
+## Web UI
 
-Server-rendered (Thymeleaf + htmx) at `/`, with form login. Admins land on `/admin`, merchant users on `/portal`.
+The admin console and merchant portal are a separate Next.js app, `mobile-money-ui`. This gateway serves no
+pages: it only exposes the APIs below. Admins create a merchant's portal login on the merchant's page in the
+web UI, or with `POST /api/admin/users {"username":"…","password":"…","role":"MERCHANT","merchantId":"…"}`.
 
-**Admin (`/admin`, role ADMIN)**
-
-- Overview: today's payments by status, merchants, queued and DEAD webhooks, reconciliation issues.
-- Transactions: filter by merchant, status, network, environment and date; search by reference, full phone
-  number, payment id or provider id. The detail page shows the event log (provider calls, callbacks, status
-  checks) and the payment's webhooks, with a "Re-check with provider" button.
-- Merchants: onboarding (the webhook secret is shown once), settings, suspension, API keys (issue and revoke),
-  signing secret rotation, DIRECT-mode credentials, portal users, balance and ledger entries.
-- Webhooks: deliveries by status and merchant, the signed payload, replay.
-- Reconciliation: the daily report with its issue lists, and "Run now".
-- Users: administrators, enable and disable.
-
-**Merchant portal (`/portal`, role MERCHANT)**
-
-The merchant's own data only: last 7 days, balance (aggregator mode), transactions, API keys (issue and
-revoke), webhook URL, signing secret rotation, "Send test webhook", deliveries and replay.
-
-Create a portal login from the merchant's page in the admin dashboard, or with
-`POST /api/admin/users {"username":"…","password":"…","role":"MERCHANT","merchantId":"…"}`.
-Any user can change their password under "Change password".
-
-Notes:
-
-- Customer phone numbers are always masked (`256772***456`). Search with the full number to find them.
+- Customer phone numbers always reach the UI masked (`256772***456`). Search with the full number to find them.
 - New API keys and signing secrets appear once, in the response that created them; they are never stored in
-  plaintext or in the session.
-- Times are shown in `DASHBOARD_ZONE` (default `Africa/Kampala`). The reconciliation report uses UTC days.
-- Dashboard pages send a strict Content-Security-Policy (same-origin scripts and styles only). htmx is
-  vendored at `static/js/htmx.min.js` (2.0.4).
+  plaintext.
+- Date filters and "today" totals use `DASHBOARD_ZONE` (default `Africa/Kampala`). The reconciliation report
+  uses UTC days.
 
 ## Web UI API (mobile-money-ui)
 
@@ -258,7 +236,7 @@ The new web UI (a separate Next.js app) talks to the gateway from its own server
 under `/api/ui/**`. Each request carries `Authorization: Bearer $UI_CLIENT_TOKEN`; with no token set the API
 is closed. The UI keeps its own session cookie, so these endpoints are stateless.
 
-- `POST /api/ui/session {"username":"…","password":"…"}` checks a dashboard user's password and returns
+- `POST /api/ui/session {"username":"…","password":"…"}` checks a user's password and returns
   `{userId, username, role, merchant: {id, code, name, status} | null}`. Unknown users, wrong passwords,
   disabled and locked accounts all get `401 INVALID_CREDENTIALS`, and failures count towards the login
   lockout. Users of a suspended merchant can still sign in.
@@ -268,7 +246,7 @@ and applies their role: `/api/ui/admin/**` needs an ADMIN, `/api/ui/portal/**` a
 always the user's own merchant. An unknown or disabled user gets `401 UI_USER_INVALID`, so disabling a user
 also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user: keep it on the UI server.
 
-- `GET /api/ui/admin/payments` and `GET /api/ui/portal/payments`: the dashboard's transactions query.
+- `GET /api/ui/admin/payments` and `GET /api/ui/portal/payments`: the transactions list.
   Filters `q` (reference, full phone number, payment or provider id), `merchantId` (admin only), `status`,
   `provider`, `environment`, `from` / `to` (inclusive days in `DASHBOARD_ZONE`); `page` (from 0) and `size`
   (default 25, at most 100). Newest first, phone numbers masked. Returns
@@ -307,13 +285,13 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 ### Rate limits and login protection
 
 - **Merchant API:** `RATE_LIMIT_MERCHANT_API_PER_MINUTE` (600) per merchant, across all its keys. Token
-  bucket: bursts up to the limit, then the limit / 60 per second. Override it per merchant on the dashboard or
+  bucket: bursts up to the limit, then the limit / 60 per second. Override it per merchant in the web UI or
   with `PATCH /api/admin/merchants/{id} {"rateLimitPerMinute": 1200}` (`0` resets to the default). Responses
   carry `RateLimit-Limit` / `RateLimit-Remaining`; refusals are `429 RATE_LIMITED` with `Retry-After`.
 - **Provider callbacks:** `RATE_LIMIT_CALLBACKS_PER_MINUTE` (300) per client IP, because each callback makes
   the gateway query the provider.
 - **Logins:** after `MAX_FAILED_LOGINS` (5) failures within 15 minutes, a username is locked for
-  `LOGIN_LOCKOUT_DURATION` (15m), on the dashboard, the admin API and the web UI alike. While it is locked, the correct
+  `LOGIN_LOCKOUT_DURATION` (15m), on the admin API and the web UI alike. While it is locked, the correct
   password is refused as well. Re-enabling the user on the Users page lifts the lock.
 - Limits and lockouts are kept **in memory, per instance**. With N instances behind a load balancer, a
   merchant can get up to N × its limit. Put an edge limit in the load balancer or WAF too.
@@ -368,7 +346,7 @@ Labels never contain merchant ids, references or phone numbers.
 ### Production checklist
 
 - `ENCRYPTION_KEY` set (`openssl rand -base64 32`), backed up and stable: it decrypts stored secrets.
-- `ADMIN_PASSWORD` used for the first start only. Then change the password in the dashboard and unset it.
+- `ADMIN_PASSWORD` used for the first start only. Then change the password in the web UI and unset it.
 - `PUBLIC_BASE_URL` is the HTTPS address that MTN and Airtel call back. TLS is terminated at the proxy.
 - `LOG_FORMAT=ecs`, `METRICS_SCRAPE_TOKEN` set, and alerts on the metrics above.
 - Postgres backups. `payment_events` and `webhook_outbox` grow steadily, so plan retention.

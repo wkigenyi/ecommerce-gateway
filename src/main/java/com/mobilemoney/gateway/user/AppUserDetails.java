@@ -9,7 +9,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 /**
- * Logged-in dashboard / admin API user. Merchant users carry their merchant id for data scoping.
+ * Signed-in web UI / admin API user. Merchant users carry their merchant id for data scoping.
  * {@code accountNonLocked} is false while the username is locked out after failed logins.
  */
 public record AppUserDetails(UUID userId, String username, String passwordHash, UserRole role, UUID merchantId,

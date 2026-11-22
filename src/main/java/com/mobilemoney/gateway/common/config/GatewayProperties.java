@@ -20,7 +20,7 @@ public record GatewayProperties(
         RateLimits rateLimits,
         Security security) {
 
-    /** Dashboard display settings. Timestamps are stored in UTC and shown in this zone. */
+    /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
 
     /**
@@ -36,7 +36,7 @@ public record GatewayProperties(
             @DefaultValue("300") int callbacksPerMinute) {}
 
     public record Security(
-            /* Failed logins (dashboard, admin API or web UI) before a username is locked. */
+            /* Failed logins (admin API or web UI) before a username is locked. */
             @DefaultValue("5") int maxFailedLogins,
             @DefaultValue("15m") Duration lockoutDuration,
             /* Optional bearer token for Prometheus to scrape /actuator/prometheus without admin credentials. */
