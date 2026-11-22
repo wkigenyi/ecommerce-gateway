@@ -57,10 +57,15 @@ public record GatewayProperties(
             @DefaultValue("default") String tenant,
             String username,
             String password,
+            /* Must match the Fineract tenant time zone: transaction and activation dates are days in this zone. */
+            @DefaultValue("Africa/Kampala") ZoneId tenantZone,
             @DefaultValue("5s") Duration connectTimeout,
             @DefaultValue("30s") Duration readTimeout,
             /* How often to retry the set-up while Fineract is unreachable or the set-up failed. */
-            @DefaultValue("60s") Duration setupRetryInterval) {}
+            @DefaultValue("60s") Duration setupRetryInterval,
+            /* How often queued merchant accounts are opened in Fineract. */
+            @DefaultValue("15s") Duration accountPollInterval) {}
+
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 
     public record Payments(

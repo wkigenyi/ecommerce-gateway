@@ -29,6 +29,11 @@ class FineractConfig {
     }
 
     @Bean
+    FineractAccountOpener fineractAccountOpener(FineractClient client) {
+        return new FineractAccountOpener(client);
+    }
+
+    @Bean
     FineractSetup fineractSetup(FineractClient client, MeterRegistry meters) {
         return new FineractSetup(new FineractBootstrap(client), meters);
     }

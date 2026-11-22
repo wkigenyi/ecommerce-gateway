@@ -8,8 +8,9 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChanne
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 
 /** Fineract ids of everything {@link AccountingSetup} declares, as found or created by the bootstrap. */
-public record FineractCatalog(Map<GlAccount, Long> glAccounts, Map<PaymentChannel, Long> paymentTypes,
-                              Map<FeeCharge, Long> charges, Map<SavingsProduct, Long> products) {
+public record FineractCatalog(long headOfficeId, Map<GlAccount, Long> glAccounts,
+                              Map<PaymentChannel, Long> paymentTypes, Map<FeeCharge, Long> charges,
+                              Map<SavingsProduct, Long> products) {
 
     public long glAccount(GlAccount a) {
         return glAccounts.get(a);

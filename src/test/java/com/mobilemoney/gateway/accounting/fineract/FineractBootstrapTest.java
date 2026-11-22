@@ -81,7 +81,8 @@ class FineractBootstrapTest {
     void setUp() {
         fineract.resetAll();
         var config = new GatewayProperties.Fineract(true, fineract.baseUrl() + "/api/v1", "default", "mifos",
-                "password", Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(60));
+                "password", java.time.ZoneId.of("Africa/Kampala"), Duration.ofSeconds(2), Duration.ofSeconds(5),
+                Duration.ofSeconds(60), Duration.ofSeconds(15));
         bootstrap = new FineractBootstrap(new FineractClient(RestClient.builder(), config, JsonMapper.builder().build()));
         for (String path : new String[] {"/glaccounts", "/paymenttypes", "/charges", "/savingsproducts"}) {
             fineract.stubFor(post(urlEqualTo("/api/v1" + path))
@@ -92,7 +93,7 @@ class FineractBootstrapTest {
 
     @Test
     void setsUpAnEmptyFineract() {
-        stubLists("[{\"code\":\"USD\"}]", "[]", "[]", "[]", "[]");
+        FineractStubs.lists(fineract, "[{\"code\":\"USD\"}]", "[]", "[]", "[]", "[]");
 
         FineractCatalog catalog = bootstrap.run();
 
@@ -132,34 +133,7 @@ class FineractBootstrapTest {
 
     @Test
     void findsWhatAlreadyExistsAndCreatesNothing() {
-        StringBuilder gl = new StringBuilder("[");
-        long id = 1;
-        for (GlAccount a : GlAccount.values()) {
-            gl.append(gl.length() > 1 ? "," : "").append("{\"id\":").append(id++).append(",\"glCode\":\"")
-                    .append(a.code).append("\",\"type\":{\"id\":").append(a.type.id).append("}}");
-        }
-        gl.append("]");
-        StringBuilder types = new StringBuilder("[");
-        for (PaymentChannel c : PaymentChannel.values()) {
-            types.append(types.length() > 1 ? "," : "").append("{\"id\":").append(id++).append(",\"name\":\"")
-                    .append(c.title).append("\",\"position\":1}");
-        }
-        types.append("]");
-        StringBuilder charges = new StringBuilder("[");
-        for (FeeCharge c : FeeCharge.values()) {
-            charges.append(charges.length() > 1 ? "," : "").append("{\"id\":").append(id++).append(",\"name\":\"")
-                    .append(c.title).append("\",\"chargeAppliesTo\":{\"id\":2},\"chargeTimeType\":{\"id\":2},")
-                    .append("\"currency\":{\"code\":\"UGX\"}}");
-        }
-        charges.append("]");
-        StringBuilder products = new StringBuilder("[");
-        for (SavingsProduct p : SavingsProduct.values()) {
-            products.append(products.length() > 1 ? "," : "").append("{\"id\":").append(id++).append(",\"name\":\"")
-                    .append(p.title).append("\",\"currency\":{\"code\":\"UGX\"},\"accountingRule\":{\"id\":2}}");
-        }
-        products.append("]");
-        stubLists("[{\"code\":\"USD\"},{\"code\":\"UGX\"}]", gl.toString(), types.toString(), charges.toString(),
-                products.toString());
+        FineractStubs.alreadySetUp(fineract);
 
         FineractCatalog catalog = bootstrap.run();
 
@@ -168,13 +142,15 @@ class FineractBootstrapTest {
             fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1" + path)));
         }
         assertThat(catalog.glAccount(GlAccount.MTN_COLLECTION_WALLET)).isEqualTo(1);
-        assertThat(catalog.product(SavingsProduct.MERCHANT_BILLING)).isEqualTo(id - 1);
+        assertThat(catalog.product(SavingsProduct.MERCHANT_BILLING)).isEqualTo(FineractStubs.BILLING_PRODUCT_ID);
+        assertThat(catalog.headOfficeId()).isEqualTo(1);
     }
 
     @Test
     void refusesAGlCodeWithTheWrongAccountType() {
         // 2900 must be a liability; here someone made it an asset.
-        stubLists("[{\"code\":\"UGX\"}]", "[{\"id\":7,\"glCode\":\"2900\",\"type\":{\"id\":1}}]", "[]", "[]", "[]");
+        FineractStubs.lists(fineract, "[{\"code\":\"UGX\"}]", "[{\"id\":7,\"glCode\":\"2900\",\"type\":{\"id\":1}}]",
+                "[]", "[]", "[]");
 
         assertThatThrownBy(() -> bootstrap.run())
                 .isInstanceOf(FineractBootstrap.SetupConflict.class)
@@ -184,7 +160,7 @@ class FineractBootstrapTest {
 
     @Test
     void refusesAProductWithoutCashAccounting() {
-        stubLists("[{\"code\":\"UGX\"}]", "[]", "[]", "[]",
+        FineractStubs.lists(fineract, "[{\"code\":\"UGX\"}]", "[]", "[]", "[]",
                 "[{\"id\":3,\"name\":\"Merchant settlement\",\"currency\":{\"code\":\"UGX\"},\"accountingRule\":{\"id\":1}}]");
 
         assertThatThrownBy(() -> bootstrap.run())
@@ -194,7 +170,7 @@ class FineractBootstrapTest {
 
     @Test
     void reportsFineractErrorsWithTheirMessage() {
-        fineract.stubFor(get(urlPathEqualTo("/api/v1/currencies")).willReturn(aResponse().withStatus(401)
+        fineract.stubFor(get(urlPathEqualTo("/api/v1/offices")).willReturn(aResponse().withStatus(401)
                 .withHeader("Content-Type", "application/json")
                 .withBody("{\"developerMessage\":\"Invalid authentication details were passed in api request.\"}")));
 
@@ -204,14 +180,5 @@ class FineractBootstrapTest {
                     assertThat(e.retryable()).isFalse();
                 })
                 .hasMessageContaining("Invalid authentication details");
-    }
-
-    private void stubLists(String selectedCurrencies, String gl, String paymentTypes, String charges, String products) {
-        fineract.stubFor(get(urlEqualTo("/api/v1/currencies"))
-                .willReturn(okJson("{\"selectedCurrencyOptions\":" + selectedCurrencies + "}")));
-        fineract.stubFor(get(urlEqualTo("/api/v1/glaccounts")).willReturn(okJson(gl)));
-        fineract.stubFor(get(urlEqualTo("/api/v1/paymenttypes")).willReturn(okJson(paymentTypes)));
-        fineract.stubFor(get(urlEqualTo("/api/v1/charges")).willReturn(okJson(charges)));
-        fineract.stubFor(get(urlEqualTo("/api/v1/savingsproducts")).willReturn(okJson(products)));
     }
 }

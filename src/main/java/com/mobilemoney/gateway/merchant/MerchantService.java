@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import jakarta.persistence.criteria.Predicate;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -29,11 +30,14 @@ public class MerchantService {
     private final MerchantRepository merchants;
     private final SecretCipher cipher;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
-    public MerchantService(MerchantRepository merchants, SecretCipher cipher, Clock clock) {
+    public MerchantService(MerchantRepository merchants, SecretCipher cipher, Clock clock,
+                           ApplicationEventPublisher events) {
         this.merchants = merchants;
         this.cipher = cipher;
         this.clock = clock;
+        this.events = events;
     }
 
     public record CreateCommand(String code, String name, AccountMode accountMode, String webhookUrl, Long maxAmount) {}
@@ -73,7 +77,10 @@ public class MerchantService {
         m.setMaxAmount(cmd.maxAmount());
         String secret = newWebhookSecret();
         m.setWebhookSecretEnc(cipher.encrypt(secret));
-        return new WithSecret(merchants.save(m), secret);
+        // Flushed so listeners writing with plain SQL (and foreign keys to merchants) see the row.
+        Merchant saved = merchants.saveAndFlush(m);
+        events.publishEvent(new MerchantModeAssigned(saved.getId(), saved.getAccountMode()));
+        return new WithSecret(saved, secret);
     }
 
     @Transactional
@@ -82,8 +89,9 @@ public class MerchantService {
         if (cmd.name() != null && !cmd.name().isBlank()) {
             m.setName(cmd.name().trim());
         }
-        if (cmd.accountMode() != null) {
+        if (cmd.accountMode() != null && cmd.accountMode() != m.getAccountMode()) {
             m.setAccountMode(cmd.accountMode());
+            events.publishEvent(new MerchantModeAssigned(m.getId(), m.getAccountMode()));
         }
         if (cmd.webhookUrl() != null) {
             // Empty string clears the URL.

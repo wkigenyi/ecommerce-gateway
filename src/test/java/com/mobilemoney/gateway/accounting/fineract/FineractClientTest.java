@@ -51,7 +51,8 @@ class FineractClientTest {
     void setUp() {
         fineract.resetAll();
         var config = new GatewayProperties.Fineract(true, fineract.baseUrl() + "/api/v1/", "default", "mifos",
-                "password", Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(60));
+                "password", java.time.ZoneId.of("Africa/Kampala"), Duration.ofSeconds(2), Duration.ofSeconds(5),
+                Duration.ofSeconds(60), Duration.ofSeconds(15));
         client = new FineractClient(RestClient.builder(), config, JsonMapper.builder().build());
     }
 

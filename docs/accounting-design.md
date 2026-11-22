@@ -215,7 +215,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 | Phase | Scope | UI brief |
 |---|---|---|
 | A | Fineract client in the gateway; idempotent bootstrap (UGX, GL accounts, payment types, charges, both products); Q2 spike. **Done** | No |
-| B | Merchant client and accounts in Fineract on create and on mode change; backfill | Merchant page shows the Fineract account(s) |
+| B | Merchant client and accounts in Fineract on create and on mode change; backfill. **Done** | Merchant page shows the Fineract account(s) (brief 0002) |
 | C | Fee plans; fee computed at success; posting outbox and worker for aggregator and direct payments; load test (Q3) | Fee plan on merchant settings; fee on payment detail |
 | D | Balances from Fineract (`asOf`); retire `ledger_entries` | Balance cards and statements |
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report | Report sections |

@@ -2,6 +2,9 @@ package com.mobilemoney.gateway.accounting.fineract;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+
+import com.mobilemoney.gateway.merchant.AccountMode;
 
 /**
  * What the gateway needs to exist in Fineract, as declared in docs/accounting-design.md: the chart of accounts,
@@ -100,18 +103,22 @@ public final class AccountingSetup {
 
     public enum SavingsProduct {
         /** Aggregator merchants: what we owe them. Never overdrawn. */
-        MERCHANT_SETTLEMENT("Merchant settlement", "MSET",
+        MERCHANT_SETTLEMENT("Merchant settlement", "MSET", "settle-", AccountMode.AGGREGATOR,
                 "Aggregator merchants: money collected on their behalf, less fees, until paid out.",
                 false, 0, GlAccount.MERCHANT_SETTLEMENT_PAYABLE, GlAccount.COLLECTION_FEE_INCOME,
                 Map.of(FeeCharge.PAYOUT_FEE, GlAccount.PAYOUT_FEE_INCOME, FeeCharge.VAT_ON_FEES, GlAccount.VAT_PAYABLE)),
         /** Direct merchants: fees they owe us. Overdrawn = receivable (1300), up to the credit limit. */
-        MERCHANT_BILLING("Merchant billing", "MBIL",
+        MERCHANT_BILLING("Merchant billing", "MBIL", "bill-", AccountMode.DIRECT,
                 "Direct merchants: platform fees owed (overdrawn) or prepaid (in credit).",
                 true, 500_000, GlAccount.DIRECT_PREPAID_BALANCES, GlAccount.PLATFORM_FEE_INCOME,
                 Map.of(FeeCharge.VAT_ON_FEES, GlAccount.VAT_PAYABLE));
 
         public final String title;
         public final String shortName;
+        /** Account externalId = prefix + merchant id, e.g. {@code settle-<uuid>}. */
+        public final String externalIdPrefix;
+        /** The mode whose payments post to this product. */
+        public final AccountMode mode;
         public final String description;
         public final boolean allowOverdraft;
         /** Product-wide maximum; accounts get their own credit limit (0 = prepaid). */
@@ -121,17 +128,28 @@ public final class AccountingSetup {
         /** Charges whose amounts go to another account than {@link #feeIncome}. */
         public final Map<FeeCharge, GlAccount> chargeAccounts;
 
-        SavingsProduct(String title, String shortName, String description, boolean allowOverdraft,
+        SavingsProduct(String title, String shortName, String externalIdPrefix, AccountMode mode, String description,
+                       boolean allowOverdraft,
                        long overdraftLimit, GlAccount control, GlAccount feeIncome,
                        Map<FeeCharge, GlAccount> chargeAccounts) {
             this.title = title;
             this.shortName = shortName;
+            this.externalIdPrefix = externalIdPrefix;
+            this.mode = mode;
             this.description = description;
             this.allowOverdraft = allowOverdraft;
             this.overdraftLimit = overdraftLimit;
             this.control = control;
             this.feeIncome = feeIncome;
             this.chargeAccounts = chargeAccounts;
+        }
+
+        public String accountExternalId(UUID merchantId) {
+            return externalIdPrefix + merchantId;
+        }
+
+        public static SavingsProduct forMode(AccountMode mode) {
+            return mode == AccountMode.DIRECT ? MERCHANT_BILLING : MERCHANT_SETTLEMENT;
         }
 
         /** Every product accepts every payment channel; the channel decides the asset account. */

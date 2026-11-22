@@ -54,12 +54,23 @@ public class FineractBootstrap {
     }
 
     public FineractCatalog run() {
+        long headOffice = headOffice();
         ensureCurrency();
         Map<GlAccount, Long> gl = ensureGlAccounts();
         Map<PaymentChannel, Long> paymentTypes = ensurePaymentTypes();
         Map<FeeCharge, Long> charges = ensureCharges();
         Map<SavingsProduct, Long> products = ensureProducts(gl, paymentTypes, charges);
-        return new FineractCatalog(gl, paymentTypes, charges, products);
+        return new FineractCatalog(headOffice, gl, paymentTypes, charges, products);
+    }
+
+    /** Merchants are clients of the head office (the root of the office hierarchy). */
+    private long headOffice() {
+        for (JsonNode o : fineract.get("/offices")) {
+            if (".".equals(o.path("hierarchy").asString())) {
+                return o.path("id").asLong();
+            }
+        }
+        throw new SetupConflict("Fineract has no head office (an office with hierarchy \".\")");
     }
 
     private void ensureCurrency() {
