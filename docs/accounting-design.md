@@ -13,7 +13,7 @@ points from research, configurable per merchant, and need sign-off.
 - **Never in the payment's critical path.** A payment's status change and its pending posting are committed in
   one gateway transaction (outbox, like `webhook_outbox`). A worker posts to Fineract afterwards and retries until
   it succeeds. MTN and Airtel callbacks never wait for Fineract.
-- **Exactly once.** Every posting has a stable key derived from the gateway event (`day-<merchant>-<product>-<provider>-<date>-<seq>`
+- **Exactly once.** Every posting has a stable key derived from the gateway event (`<yyyymmdd>-<S|B><M|A|F><seq>-<merchant>`
   for a day of payments, `payout-<payoutId>`, ...). Verified against Fineract 1.16.1:
   - deposits and withdrawals carry the key as their `externalId`; Fineract rejects a second transaction with the
     same one (unique constraint) and rolls back the whole batch, and the transaction can be fetched by it;
@@ -135,7 +135,8 @@ shows one line per day and provider.
 - `accounting_entries`: one row per payment to book (kind, merchant, product, payment, provider, amount, fee, VAT,
   value date) and the booking it ended up in (null while its day is open).
 - `accounting_bookings` (the outbox): one row per merchant account, provider and day: key
-  `day-<merchant>-<MSET|MBIL>-<provider|FEES>-<yyyymmdd>-<seq>` (the deposit's externalId in Fineract), payment
+  `<yyyymmdd>-<S|B><M|A|F><seq>-<merchant id, base64url>` (the deposit's externalId in Fineract; at most 42
+  characters, since Fineract keeps an Idempotency-Key, key + `:deposit`, in 50), payment
   count, totals, status (`PENDING`, `POSTED`, `DEAD`), attempts, next attempt at, last error, Fineract transaction
   id, created / posted at. `seq` > 1 holds payments that arrived after their day was already booked.
 - `fee_plans`: merchant id (null = platform default), mode, percent (basis points), minimum, cap, VAT on/off,

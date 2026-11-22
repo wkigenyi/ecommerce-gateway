@@ -10,8 +10,12 @@ $port = 8080
 $health = "http://localhost:$port/actuator/health"
 
 # Postgres and Fineract (docker compose services) must be up first. Fineract's first start takes minutes.
+# docker writes progress to stderr; with 'Stop', PowerShell 5.1 turns that into an error when the caller
+# redirects stderr, so only the exit code decides here.
+$ErrorActionPreference = 'Continue'
 & docker compose -f (Join-Path $root 'docker-compose.yml') --profile fineract up -d --wait --wait-timeout 600 `
-    postgres fineract-db fineract | Out-Null
+    postgres fineract-db fineract 2>&1 | Out-Null
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { throw "docker compose could not start Postgres and Fineract" }
 
 # Stop a running gateway, but only if the process on the port really is the gateway.

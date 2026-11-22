@@ -60,7 +60,7 @@ New fields:
   "kind": "AGGREGATOR_PAYMENT", "status": "POSTED",
   "amount": 50000, "fee": 1500, "vat": 270, "valueDate": "2026-11-21",
   "booking": {
-    "key": "day-01a2...-MSET-MTN-20261121-1", "valueDate": "2026-11-21", "payments": 42,
+    "key": "20261121-SM1-AaIC_WezffKmQqy-WegY5Q", "valueDate": "2026-11-21", "payments": 42,
     "amount": 2100000, "fee": 63000, "vat": 0, "status": "POSTED", "attempts": 1,
     "nextAttemptAt": null, "lastError": null, "fineractTransactionId": 1, "postedAt": "2026-11-22T00:10:05Z"
   }

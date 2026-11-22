@@ -35,6 +35,7 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 
 import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
 import com.mobilemoney.gateway.accounting.fineract.FineractStubs;
 import com.mobilemoney.gateway.payment.PaymentRepository;
@@ -113,15 +114,22 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         assertThat(postingJob.runOnce()).isEqualTo(2);
 
         String day = CLOSED_DAY.format(DateTimeFormatter.BASIC_ISO_DATE);
+        assertThat(AccountingBookings.key(merchant, SavingsProduct.MERCHANT_SETTLEMENT, "AIRTEL", CLOSED_DAY, 999))
+                .startsWith(day + "-SA999-").hasSizeLessThanOrEqualTo(42);
+        assertThat(AccountingBookings.key(UUID.fromString("01a202fd-67b3-7df2-a642-acbe59e818e5"),
+                SavingsProduct.MERCHANT_BILLING, "", LocalDate.of(2026, 11, 21), 1))
+                .isEqualTo("20261121-BF1-AaIC_WezffKmQqy-WegY5Q");
         var mtnDay = booking(mtn1);
-        assertThat(mtnDay.key()).isEqualTo("day-" + merchant + "-MSET-MTN-" + day + "-1");
+        assertThat(mtnDay.key()).isEqualTo(
+                AccountingBookings.key(merchant, SavingsProduct.MERCHANT_SETTLEMENT, "MTN", CLOSED_DAY, 1));
         assertThat(mtnDay.paymentCount()).isEqualTo(2);
         assertThat(mtnDay.amount()).isEqualTo(8_000);
         assertThat(mtnDay.fee()).isEqualTo(240);
         assertThat(mtnDay.vat()).isEqualTo(43);
         assertThat(mtnDay.status()).isEqualTo(AccountingBookings.Status.POSTED);
         assertThat(mtnDay.fineractTransactionId()).isEqualTo(4242);
-        assertThat(booking(airtel).key()).isEqualTo("day-" + merchant + "-MSET-AIRTEL-" + day + "-1");
+        assertThat(booking(airtel).key()).isEqualTo(
+                AccountingBookings.key(merchant, SavingsProduct.MERCHANT_SETTLEMENT, "AIRTEL", CLOSED_DAY, 1));
         assertThat(booking(airtel).amount()).isEqualTo(2_000);
         // A day that is not over is not booked.
         assertThat(entries.forPayment(today).orElseThrow().bookingId()).isNull();
@@ -138,7 +146,8 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         // A payment that arrives after its day was booked goes into a further booking for that day.
         UUID late = entry(shop, "MTN", CLOSED_DAY, 4_000, 120, 0);
         assertThat(postingJob.runOnce()).isEqualTo(1);
-        assertThat(booking(late).key()).isEqualTo("day-" + merchant + "-MSET-MTN-" + day + "-2");
+        assertThat(booking(late).key()).isEqualTo(
+                AccountingBookings.key(merchant, SavingsProduct.MERCHANT_SETTLEMENT, "MTN", CLOSED_DAY, 2));
         assertThat(booking(late).paymentCount()).isEqualTo(1);
         assertThat(booking(mtn1).paymentCount()).isEqualTo(2);
     }

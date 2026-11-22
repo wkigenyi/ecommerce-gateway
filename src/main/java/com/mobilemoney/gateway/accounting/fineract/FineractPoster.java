@@ -37,6 +37,8 @@ public class FineractPoster {
     public record Booking(String key, long accountId, long deposit, PaymentChannel channel, String receiptNumber,
                           FeeCharge feeCharge, long fee, long vat, LocalDate date) {}
 
+    static final int MAX_KEY = 42;
+
     private final FineractClient fineract;
 
     public FineractPoster(FineractClient fineract) {
@@ -49,6 +51,10 @@ public class FineractPoster {
      * cannot be reached ({@link FineractException#retryable()} says which).
      */
     public Long post(Booking b, FineractCatalog catalog) {
+        if (b.key().length() > MAX_KEY) {
+            // Fineract stores an Idempotency-Key (key + ":deposit" etc.) in 50 characters.
+            throw new IllegalArgumentException("Booking key longer than " + MAX_KEY + " characters: " + b.key());
+        }
         List<BatchRequest> requests = new ArrayList<>();
         String account = "savingsaccounts/" + b.accountId();
         String date = FineractClient.date(b.date());

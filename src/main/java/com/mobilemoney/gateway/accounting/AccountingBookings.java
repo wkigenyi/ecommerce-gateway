@@ -1,5 +1,6 @@
 package com.mobilemoney.gateway.accounting;
 
+import java.nio.ByteBuffer;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -8,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -86,8 +88,7 @@ public class AccountingBookings {
                     .param("m", g.merchantId()).param("product", g.product()).param("kind", g.kind())
                     .param("channel", g.channel()).param("day", Date.valueOf(g.valueDate()))
                     .query(Integer.class).single();
-            String key = "day-" + g.merchantId() + "-" + SavingsProduct.valueOf(g.product()).shortName + "-"
-                    + (g.channel().isEmpty() ? "FEES" : g.channel()) + "-" + KEY_DATE.format(g.valueDate()) + "-" + seq;
+            String key = key(g.merchantId(), SavingsProduct.valueOf(g.product()), g.channel(), g.valueDate(), seq);
             long id = jdbc.sql("""
                             insert into accounting_bookings (booking_key, kind, merchant_id, product, provider,
                                                              value_date, seq, payment_count, amount, fee, vat,
@@ -124,6 +125,19 @@ public class AccountingBookings {
                     + b.amount() + ", fee " + b.fee() + ", VAT " + b.vat()).orElse("?"));
         }
         return groups.size();
+    }
+
+    /**
+     * The booking's key: {@code <yyyymmdd>-<S|B><M|A|F><seq>-<merchant id, base64url>}, e.g.
+     * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Short because
+     * Fineract keeps an {@code Idempotency-Key} (this key plus a step such as {@code :deposit}) in 50 characters.
+     */
+    public static String key(UUID merchantId, SavingsProduct product, String provider, LocalDate day, int seq) {
+        ByteBuffer id = ByteBuffer.allocate(16).putLong(merchantId.getMostSignificantBits())
+                .putLong(merchantId.getLeastSignificantBits());
+        return KEY_DATE.format(day) + "-" + (product == SavingsProduct.MERCHANT_SETTLEMENT ? "S" : "B")
+                + (provider == null || provider.isEmpty() ? "F" : provider.substring(0, 1)) + seq + "-"
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(id.array());
     }
 
     @Transactional(readOnly = true)
