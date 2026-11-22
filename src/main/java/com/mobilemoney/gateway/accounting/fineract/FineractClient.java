@@ -138,7 +138,7 @@ public class FineractClient {
     }
 
     /** The most specific message in a Fineract error body. */
-    static String errorMessage(JsonNode body) {
+    public static String errorMessage(JsonNode body) {
         if (body == null) {
             return "(no body)";
         }

@@ -132,6 +132,18 @@ gateway:
     password: ${FINERACT_PASSWORD:}
     connect-timeout: 5s
     read-timeout: ${FINERACT_READ_TIMEOUT:30s}
+  billing:
+    # VAT on fees in basis points: 0 until VAT-registered, then 1800 (18%).
+    vat-rate-bps: ${VAT_RATE_BPS:0}
+    # Platform fee defaults (admins can override per merchant). Basis points of the gross amount; UGX.
+    aggregator:
+      percent-bps: ${AGGREGATOR_FEE_BPS:300}
+      min-fee: ${AGGREGATOR_FEE_MIN:0}
+      max-fee: ${AGGREGATOR_FEE_MAX:}
+    direct:
+      percent-bps: ${DIRECT_FEE_BPS:50}
+      min-fee: ${DIRECT_FEE_MIN:100}
+      max-fee: ${DIRECT_FEE_MAX:2500}
   dashboard:
     # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}

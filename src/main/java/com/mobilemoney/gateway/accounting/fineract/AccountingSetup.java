@@ -107,10 +107,14 @@ public final class AccountingSetup {
                 "Aggregator merchants: money collected on their behalf, less fees, until paid out.",
                 false, 0, GlAccount.MERCHANT_SETTLEMENT_PAYABLE, GlAccount.COLLECTION_FEE_INCOME,
                 Map.of(FeeCharge.PAYOUT_FEE, GlAccount.PAYOUT_FEE_INCOME, FeeCharge.VAT_ON_FEES, GlAccount.VAT_PAYABLE)),
-        /** Direct merchants: fees they owe us. Overdrawn = receivable (1300), up to the credit limit. */
+        /**
+         * Direct merchants: fees they owe us. Overdrawn = receivable (1300). The overdraft limit is only a backstop:
+         * fees are owed whatever the balance, so Fineract must never refuse one. The gateway enforces each
+         * merchant's credit limit itself, by refusing new payments.
+         */
         MERCHANT_BILLING("Merchant billing", "MBIL", "bill-", AccountMode.DIRECT,
                 "Direct merchants: platform fees owed (overdrawn) or prepaid (in credit).",
-                true, 500_000, GlAccount.DIRECT_PREPAID_BALANCES, GlAccount.PLATFORM_FEE_INCOME,
+                true, 1_000_000_000, GlAccount.DIRECT_PREPAID_BALANCES, GlAccount.PLATFORM_FEE_INCOME,
                 Map.of(FeeCharge.VAT_ON_FEES, GlAccount.VAT_PAYABLE));
 
         public final String title;
@@ -121,7 +125,7 @@ public final class AccountingSetup {
         public final AccountMode mode;
         public final String description;
         public final boolean allowOverdraft;
-        /** Product-wide maximum; accounts get their own credit limit (0 = prepaid). */
+        /** Fineract overdraft cap (a backstop, see MERCHANT_BILLING). */
         public final long overdraftLimit;
         public final GlAccount control;
         public final GlAccount feeIncome;

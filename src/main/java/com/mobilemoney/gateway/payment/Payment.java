@@ -93,6 +93,13 @@ public class Payment {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    /** Our fee and the VAT on it, fixed when the payment succeeds (null before then, and for older payments). */
+    @Column(name = "fee_amount")
+    private Long feeAmount;
+
+    @Column(name = "vat_amount")
+    private Long vatAmount;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -195,6 +202,14 @@ public class Payment {
     public int getCheckCount() { return checkCount; }
     public Instant getLastCheckedAt() { return lastCheckedAt; }
     public Instant getCompletedAt() { return completedAt; }
+    public Long getFeeAmount() { return feeAmount; }
+    public Long getVatAmount() { return vatAmount; }
+
+    public void recordFee(long fee, long vat) {
+        this.feeAmount = fee;
+        this.vatAmount = vat;
+    }
+
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public long getVersion() { return version; }

@@ -1,0 +1,369 @@
+package com.mobilemoney.gateway.accounting;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+
+import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
+import com.mobilemoney.gateway.accounting.fineract.FineractStubs;
+import com.mobilemoney.gateway.payment.PaymentRepository;
+
+/** The Fineract jobs (opening accounts, closing days and sending bookings) with Fineract enabled, against a WireMock stand-in. */
+class FineractJobsIntegrationTest extends IntegrationTest {
+
+    static final WireMockServer fineract = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
+    static {
+        fineract.start();
+    }
+
+    @DynamicPropertySource
+    static void fineractProperties(DynamicPropertyRegistry registry) {
+        registry.add("gateway.fineract.enabled", () -> "true");
+        registry.add("gateway.fineract.base-url", () -> fineract.baseUrl() + "/api/v1");
+        registry.add("gateway.fineract.username", () -> "mifos");
+        registry.add("gateway.fineract.password", () -> "password");
+    }
+
+    @AfterAll
+    static void stop() {
+        fineract.stop();
+    }
+
+    @Autowired
+    MerchantAccountsJob job;
+
+    @Autowired
+    MerchantAccounts accounts;
+
+    @Autowired
+    FineractSetup setup;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    AccountingPostingJob postingJob;
+
+    @Autowired
+    AccountingEntries entries;
+
+    @Autowired
+    AccountingBookings bookings;
+
+    @Autowired
+    PaymentRepository payments;
+
+    @BeforeEach
+    void setUp() {
+        fineract.resetAll();
+        FineractStubs.alreadySetUp(fineract);
+        setup.ensureSetUp();
+        assertThat(setup.catalog()).isPresent();
+    }
+
+    // --- day bookings ---
+
+    static final String BATCH = "/api/v1/batches?enclosingTransaction=true";
+    /** A day that is certainly closed (yesterday may not be, for the first minutes after midnight). */
+    static final LocalDate CLOSED_DAY = LocalDate.now(ZoneId.of("Africa/Kampala")).minusDays(2);
+
+    @Test
+    void aDayIsBookedPerAccountAndProviderOnceItIsOver() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        UUID mtn1 = entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 27);
+        entry(shop, "MTN", CLOSED_DAY, 3_000, 90, 16);
+        UUID airtel = entry(shop, "AIRTEL", CLOSED_DAY, 2_000, 60, 0);
+        UUID today = entry(shop, "MTN", LocalDate.now(ZoneId.of("Africa/Kampala")).plusDays(1), 1_000, 30, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(4242))));
+
+        assertThat(postingJob.runOnce()).isEqualTo(2);
+
+        String day = CLOSED_DAY.format(DateTimeFormatter.BASIC_ISO_DATE);
+        var mtnDay = booking(mtn1);
+        assertThat(mtnDay.key()).isEqualTo("day-" + merchant + "-MSET-MTN-" + day + "-1");
+        assertThat(mtnDay.paymentCount()).isEqualTo(2);
+        assertThat(mtnDay.amount()).isEqualTo(8_000);
+        assertThat(mtnDay.fee()).isEqualTo(240);
+        assertThat(mtnDay.vat()).isEqualTo(43);
+        assertThat(mtnDay.status()).isEqualTo(AccountingBookings.Status.POSTED);
+        assertThat(mtnDay.fineractTransactionId()).isEqualTo(4242);
+        assertThat(booking(airtel).key()).isEqualTo("day-" + merchant + "-MSET-AIRTEL-" + day + "-1");
+        assertThat(booking(airtel).amount()).isEqualTo(2_000);
+        // A day that is not over is not booked.
+        assertThat(entries.forPayment(today).orElseThrow().bookingId()).isNull();
+        fineract.verify(2, postRequestedFor(urlEqualTo(BATCH)));
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/9/transactions?command=deposit")))
+                .withRequestBody(matchingJsonPath("$[0].headers[?(@.name == 'Idempotency-Key')].value",
+                        equalTo(mtnDay.key() + ":deposit")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":8000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"receiptNumber\":\"2 payments\"")))
+                .withRequestBody(matchingJsonPath("$[1].body", containing("\"amount\":240"))));
+
+        // A payment that arrives after its day was booked goes into a further booking for that day.
+        UUID late = entry(shop, "MTN", CLOSED_DAY, 4_000, 120, 0);
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        assertThat(booking(late).key()).isEqualTo("day-" + merchant + "-MSET-MTN-" + day + "-2");
+        assertThat(booking(late).paymentCount()).isEqualTo(1);
+        assertThat(booking(mtn1).paymentCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aBookingWaitsForTheMerchantsAccountThenIsPostedOnce() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        UUID payment = entry(shop, "MTN", CLOSED_DAY, 20_000, 600, 108);
+
+        // The settlement account is still PENDING: nothing is sent, and it is not counted as a failure.
+        assertThat(postingJob.runOnce()).isZero();
+        var row = booking(payment);
+        assertThat(bookings.due(1000)).noneMatch(b -> b.id() == row.id()); // deferred
+        assertThat(row.status()).isEqualTo(AccountingBookings.Status.PENDING);
+        assertThat(row.attempts()).isZero();
+        assertThat(row.lastError()).contains("waiting for the merchant's MERCHANT_SETTLEMENT account");
+
+        openSettlementAccount(merchant, 9);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(4242))));
+        makeBookingsDue(merchant);
+
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        var posted = booking(payment);
+        assertThat(posted.status()).isEqualTo(AccountingBookings.Status.POSTED);
+        assertThat(posted.fineractTransactionId()).isEqualTo(4242);
+        assertThat(posted.postedAt()).isNotNull();
+
+        // Posted means done: another run sends nothing.
+        makeBookingsDue(merchant);
+        assertThat(postingJob.runOnce()).isZero();
+        fineract.verify(1, postRequestedFor(urlEqualTo(BATCH)));
+    }
+
+    @Test
+    void anAccountsBookingsGoInOrder() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        UUID first = entry(shop, "MTN", CLOSED_DAY.minusDays(1), 1_000, 30, 0);
+        UUID second = entry(shop, "MTN", CLOSED_DAY, 2_000, 60, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(aResponse().withStatus(503)));
+
+        postingJob.runOnce();
+        assertThat(booking(first).attempts()).isEqualTo(1);
+        assertThat(booking(second).attempts()).isZero();
+        // While the first waits for its retry, the second is held back too.
+        postingJob.runOnce();
+        assertThat(booking(second).attempts()).isZero();
+        fineract.verify(1, postRequestedFor(urlEqualTo(BATCH)));
+    }
+
+    @Test
+    void aRefusedBookingIsDeadAfterThreeAttemptsAndCanBeRequeued() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        UUID payment = entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 0);
+        UUID open = entry(shop, "MTN", LocalDate.now(ZoneId.of("Africa/Kampala")).plusDays(1), 1_000, 30, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(
+                "[{\"requestId\":1,\"statusCode\":403,\"headers\":[],\"body\":\"{\\\"developerMessage\\\":"
+                        + "\\\"Request was understood but caused a domain rule violation.\\\"}\"}]")));
+
+        for (int i = 0; i < 3; i++) {
+            makeBookingsDue(merchant);
+            postingJob.runOnce();
+        }
+        assertThat(booking(payment).status()).isEqualTo(AccountingBookings.Status.DEAD);
+        assertThat(booking(payment).lastError()).contains("domain rule violation");
+
+        mvc.perform(post("/api/admin/payments/{id}/accounting/retry", payment).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value(booking(payment).key()))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        assertThat(booking(payment).status()).isEqualTo(AccountingBookings.Status.PENDING);
+        assertThat(booking(payment).attempts()).isZero();
+        // Retrying something that is not DEAD, or not booked yet, is a conflict.
+        mvc.perform(post("/api/admin/payments/{id}/accounting/retry", payment).with(admin()))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/admin/payments/{id}/accounting/retry", open).with(admin()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("Not booked yet")));
+    }
+
+    /**
+     * A payment (a successful TEST one, which is not booked by itself) with an accounting entry for {@code day}, as
+     * a LIVE payment would have.
+     */
+    private UUID entry(TestMerchant shop, String provider, LocalDate day, long amount, long fee, long vat)
+            throws Exception {
+        UUID paymentId = successfulTestPayment(shop);
+        jdbc.sql("""
+                        insert into accounting_entries (kind, merchant_id, product, payment_id, provider, amount, fee,
+                                                        vat, currency, value_date, created_at)
+                        values ('AGGREGATOR_PAYMENT', :m, 'MERCHANT_SETTLEMENT', :p, :provider, :amount, :fee, :vat,
+                                'UGX', :day, now())
+                        """)
+                .param("m", UUID.fromString(shop.id())).param("p", paymentId).param("provider", provider)
+                .param("amount", amount).param("fee", fee).param("vat", vat).param("day", java.sql.Date.valueOf(day))
+                .update();
+        return paymentId;
+    }
+
+    private AccountingBookings.Booking booking(UUID paymentId) {
+        Long id = entries.forPayment(paymentId).orElseThrow().bookingId();
+        assertThat(id).as("booking of payment %s", paymentId).isNotNull();
+        return bookings.byId(id).orElseThrow();
+    }
+
+    /** Five successful batch responses: the deposit's resourceId is {@code tx}. */
+    private static String okBatch(long tx) {
+        StringBuilder sb = new StringBuilder("[{\"requestId\":1,\"statusCode\":200,\"headers\":[],\"body\":"
+                + "\"{\\\"resourceId\\\":" + tx + "}\"}");
+        for (int i = 2; i <= 5; i++) {
+            sb.append(",{\"requestId\":").append(i).append(",\"statusCode\":200,\"headers\":[],\"body\":\"{}\"}");
+        }
+        return sb.append("]").toString();
+    }
+
+    private void openSettlementAccount(UUID merchant, long accountId) {
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + merchant)).willReturn(okJson("{\"id\":7}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/settle-" + merchant)).willReturn(okJson(
+                "{\"id\":" + accountId + ",\"accountNo\":\"00000000" + accountId
+                        + "\",\"clientId\":7,\"status\":{\"id\":300,\"value\":\"Active\"}}")));
+        makeDue(merchant);
+        job.runOnce();
+        assertThat(accounts.forMerchant(merchant).getFirst().status()).isEqualTo(MerchantAccounts.Status.OPEN);
+    }
+
+    private UUID successfulTestPayment(TestMerchant shop) throws Exception {
+        String id = parse(mvc.perform(post("/api/v1/payments").header("Authorization", shop.bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":5000,\"msisdn\":\"0772123456\",\"merchantReference\":\"job-"
+                                + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(
+                payments.findById(UUID.fromString(id)).orElseThrow().getFeeAmount()).isNotNull());
+        return UUID.fromString(id);
+    }
+
+    private void makeBookingsDue(UUID merchant) {
+        jdbc.sql("update accounting_bookings set next_attempt_at = now() where merchant_id = :m and status = 'PENDING'")
+                .param("m", merchant).update();
+    }
+
+    // --- accounts ---
+
+    @Test
+    void opensAQueuedAccount() throws Exception {
+        UUID merchant = onlyDue(newMerchant("AGGREGATOR", "TEST"));
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + merchant)).willReturn(okJson("{\"id\":7}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/settle-" + merchant)).willReturn(okJson(
+                "{\"id\":9,\"accountNo\":\"000000009\",\"clientId\":7,\"status\":{\"id\":300,\"value\":\"Active\"}}")));
+
+        assertThat(job.runOnce()).isEqualTo(1);
+
+        var row = accounts.forMerchant(merchant).getFirst();
+        assertThat(row.status()).isEqualTo(MerchantAccounts.Status.OPEN);
+        assertThat(row.fineractClientId()).isEqualTo(7);
+        assertThat(row.fineractAccountId()).isEqualTo(9);
+        assertThat(row.fineractAccountNo()).isEqualTo("000000009");
+        assertThat(row.openedAt()).isNotNull();
+        assertThat(row.lastError()).isNull();
+    }
+
+    @Test
+    void fineractDownIsRetriedLater() throws Exception {
+        UUID merchant = onlyDue(newMerchant("AGGREGATOR", "TEST"));
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + merchant))
+                .willReturn(aResponse().withStatus(503)));
+
+        assertThat(job.runOnce()).isZero();
+
+        var row = accounts.forMerchant(merchant).getFirst();
+        assertThat(row.status()).isEqualTo(MerchantAccounts.Status.PENDING);
+        assertThat(row.attempts()).isEqualTo(1);
+        assertThat(row.lastError()).contains("503");
+        assertThat(row.nextAttemptAt()).isBetween(Instant.now().plus(Duration.ofSeconds(50)),
+                Instant.now().plus(Duration.ofSeconds(70)));
+    }
+
+    @Test
+    void refusedRequestsFailAfterThreeAttemptsAndCanBeRetried() throws Exception {
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        UUID merchant = onlyDue(shop);
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + merchant)).willReturn(aResponse()
+                .withStatus(403).withHeader("Content-Type", "application/json")
+                .withBody("{\"developerMessage\":\"Request was understood but caused a domain rule violation.\"}")));
+
+        for (int i = 0; i < 3; i++) {
+            makeDue(merchant);
+            job.runOnce();
+        }
+
+        var row = accounts.forMerchant(merchant).getFirst();
+        assertThat(row.status()).isEqualTo(MerchantAccounts.Status.FAILED);
+        assertThat(row.attempts()).isEqualTo(3);
+        assertThat(row.lastError()).contains("domain rule violation");
+
+        mvc.perform(post("/api/admin/merchants/{id}/accounting/retry", shop.id()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fineractEnabled").value(true))
+                .andExpect(jsonPath("$.setupReady").value(true))
+                .andExpect(jsonPath("$.accounts[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.accounts[0].attempts").value(0))
+                .andExpect(jsonPath("$.accounts[0].lastError").value(
+                        "Fineract GET /clients/external-id/" + merchant
+                                + " returned 403: Request was understood but caused a domain rule violation."));
+    }
+
+    /** Leaves only this merchant's accounts due, so other tests' merchants do not interfere. */
+    private UUID onlyDue(TestMerchant shop) {
+        UUID merchant = UUID.fromString(shop.id());
+        jdbc.sql("update fineract_merchant_accounts set next_attempt_at = now() + interval '1 day' "
+                        + "where merchant_id <> :m and status = 'PENDING'")
+                .param("m", merchant).update();
+        jdbc.sql("update accounting_bookings set next_attempt_at = now() + interval '1 day' "
+                        + "where merchant_id <> :m and status = 'PENDING'")
+                .param("m", merchant).update();
+        return merchant;
+    }
+
+    private void makeDue(UUID merchant) {
+        jdbc.sql("update fineract_merchant_accounts set next_attempt_at = now() where merchant_id = :m")
+                .param("m", merchant).update();
+    }
+}

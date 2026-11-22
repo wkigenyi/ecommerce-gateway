@@ -22,6 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -35,9 +36,18 @@ import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import tools.jackson.databind.JsonNode;
 
 import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.accounting.AccountingEntries;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
+import com.mobilemoney.gateway.payment.PaymentRepository;
 
 /** End to end with LIVE keys routed to the real MTN adapter, against a WireMock MoMo API. */
 class MtnPaymentFlowIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    AccountingEntries entries;
+
+    @Autowired
+    PaymentRepository payments;
 
     static final WireMockServer mtn = new WireMockServer(WireMockConfiguration.options().dynamicPort());
 
@@ -109,6 +119,44 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.entries.length()").value(1))
                 .andExpect(jsonPath("$.entries[0].paymentId").value(paymentId))
                 .andExpect(jsonPath("$.entries[0].entryType").value("CREDIT"));
+
+        // Its fee (3% default) is fixed on the payment and an entry is recorded for its day's booking in Fineract.
+        assertThat(payments.findById(UUID.fromString(paymentId)).orElseThrow().getFeeAmount()).isEqualTo(150);
+        var posting = entries.forPayment(UUID.fromString(paymentId)).orElseThrow();
+        assertThat(posting.kind()).isEqualTo(AccountingEntries.Kind.AGGREGATOR_PAYMENT);
+        assertThat(posting.product()).isEqualTo(SavingsProduct.MERCHANT_SETTLEMENT);
+        assertThat(posting.amount()).isEqualTo(5000);
+        assertThat(posting.fee()).isEqualTo(150);
+        assertThat(posting.vat()).isZero();
+        assertThat(posting.providerRef()).isEqualTo(ref);
+        assertThat(posting.bookingId()).isNull(); // booked once its day is over
+    }
+
+    @Test
+    void aSuccessfulDirectPaymentQueuesItsPlatformFee() throws Exception {
+        TestMerchant m = newMerchant("DIRECT", "LIVE");
+        mvc.perform(put("/api/admin/merchants/{id}/credentials/MTN", m.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"values\":{\"subscriptionKey\":\"merchant-sub\",\"apiUser\":\"merchant-user\","
+                                + "\"apiKey\":\"merchant-key\"}}"))
+                .andExpect(status().is2xxSuccessful());
+        String paymentId = parse(createPayment(m, "0772123451").andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        String ref = mtn.findAll(postRequestedFor(urlEqualTo("/collection/v1_0/requesttopay"))).getLast()
+                .getHeader("X-Reference-Id");
+        mtn.stubFor(get("/collection/v1_0/requesttopay/" + ref).willReturn(okJson(
+                "{\"status\":\"SUCCESSFUL\",\"financialTransactionId\":\"55\",\"externalId\":\"" + paymentId + "\"}")));
+        callback("{\"externalId\":\"" + paymentId + "\"}").andExpect(status().isOk());
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(getPayment(m, paymentId).at("/status").asString()).isEqualTo("SUCCESSFUL"));
+
+        // 0.5% of 5,000 is 25, raised to the UGX 100 minimum. The money went to the merchant, so only the fee
+        // is booked, on its billing account.
+        var posting = entries.forPayment(UUID.fromString(paymentId)).orElseThrow();
+        assertThat(posting.kind()).isEqualTo(AccountingEntries.Kind.DIRECT_PAYMENT_FEE);
+        assertThat(posting.product()).isEqualTo(SavingsProduct.MERCHANT_BILLING);
+        assertThat(posting.amount()).isZero();
+        assertThat(posting.fee()).isEqualTo(100);
     }
 
     @Test

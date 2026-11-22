@@ -19,7 +19,8 @@ public record GatewayProperties(
         Dashboard dashboard,
         RateLimits rateLimits,
         Security security,
-        Fineract fineract) {
+        Fineract fineract,
+        Billing billing) {
 
     /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
@@ -64,8 +65,23 @@ public record GatewayProperties(
             /* How often to retry the set-up while Fineract is unreachable or the set-up failed. */
             @DefaultValue("60s") Duration setupRetryInterval,
             /* How often queued merchant accounts are opened in Fineract. */
-            @DefaultValue("15s") Duration accountPollInterval) {}
+            @DefaultValue("15s") Duration accountPollInterval,
+            /* How often queued accounting postings are sent to Fineract. */
+            @DefaultValue("5s") Duration postingPollInterval) {}
 
+
+    /**
+     * Fees and tax. Each fee is {@code percentBps} of the gross amount (50 = 0.50%), rounded half up to whole
+     * shillings, then raised to {@code minFee} and capped at {@code maxFee} (null = no cap), and never more than
+     * the amount itself. Admins can override the plan per merchant. VAT is charged on the fee at
+     * {@code vatRateBps} (0 = not VAT-registered, 1800 = 18%).
+     */
+    public record Billing(
+            @DefaultValue("0") int vatRateBps,
+            FeeDefaults aggregator,
+            FeeDefaults direct) {}
+
+    public record FeeDefaults(int percentBps, long minFee, Long maxFee) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 
     public record Payments(

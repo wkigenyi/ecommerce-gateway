@@ -13,8 +13,8 @@ points from research, configurable per merchant, and need sign-off.
 - **Never in the payment's critical path.** A payment's status change and its pending posting are committed in
   one gateway transaction (outbox, like `webhook_outbox`). A worker posts to Fineract afterwards and retries until
   it succeeds. MTN and Airtel callbacks never wait for Fineract.
-- **Exactly once.** Every posting has a stable key derived from the gateway event (`pay-<paymentId>`,
-  `payout-<payoutId>`, ...). Verified against Fineract 1.16.1:
+- **Exactly once.** Every posting has a stable key derived from the gateway event (`day-<merchant>-<product>-<provider>-<date>-<seq>`
+  for a day of payments, `payout-<payoutId>`, ...). Verified against Fineract 1.16.1:
   - deposits and withdrawals carry the key as their `externalId`; Fineract rejects a second transaction with the
     same one (unique constraint) and rolls back the whole batch, and the transaction can be fetched by it;
   - every request inside a batch carries its own `Idempotency-Key` (`<key>:<step>`); a repeat is answered from
@@ -102,8 +102,12 @@ fee can be traced to its payment.
 
 ## 3. What gets posted
 
-Every row is one Fineract batch request with `enclosingTransaction=true` (all lines succeed or none do) and one
-`Idempotency-Key`.
+Every row is one Fineract batch request with `enclosingTransaction=true` (all lines succeed or none do), with an
+`Idempotency-Key` on each request in it.
+
+**Payments are booked per day, not one by one** (Q3): all of a day's successful LIVE payments for one merchant
+account and provider become one batch (one deposit of the day's gross, one fee, one VAT line), dated that day. The
+gateway keeps each payment's amount, fee and VAT, and which day's booking it is in.
 
 | Gateway event | Fineract calls | Books |
 |---|---|---|
@@ -118,8 +122,9 @@ Every row is one Fineract batch request with `enclosingTransaction=true` (all li
 
 Not posted: FAILED, EXPIRED and REJECTED payments, and anything in the TEST environment.
 
-Aggregator fees are booked **per payment** rather than at payout. The settlement balance is then always the net
-amount owed, and a merchant statement shows each payment with its fee.
+Aggregator fees are booked with each day's payments rather than at payout. Once a day is booked, the settlement
+balance is the net amount owed; a merchant statement lists each payment with its fee from the gateway, and Fineract
+shows one line per day and provider.
 
 ## 4. Gateway side
 
@@ -127,9 +132,12 @@ amount owed, and a merchant statement shows each payment with its fee.
 
 - `fineract_accounts`: merchant id, mode, Fineract client id, savings account id, product. One row per merchant per
   mode.
-- `accounting_postings` (outbox and record): id, key (unique), event type, merchant id, payment / payout /
-  invoice id, amount, fee, VAT, status (`PENDING`, `POSTED`, `FAILED`, `DEAD`), attempts, next attempt at, last
-  error, Fineract transaction ids, created / posted at.
+- `accounting_entries`: one row per payment to book (kind, merchant, product, payment, provider, amount, fee, VAT,
+  value date) and the booking it ended up in (null while its day is open).
+- `accounting_bookings` (the outbox): one row per merchant account, provider and day: key
+  `day-<merchant>-<MSET|MBIL>-<provider|FEES>-<yyyymmdd>-<seq>` (the deposit's externalId in Fineract), payment
+  count, totals, status (`PENDING`, `POSTED`, `DEAD`), attempts, next attempt at, last error, Fineract transaction
+  id, created / posted at. `seq` > 1 holds payments that arrived after their day was already booked.
 - `fee_plans`: merchant id (null = platform default), mode, percent (basis points), minimum, cap, VAT on/off,
   effective from / to. A payment uses the plan in force when it succeeded.
 - `payments.fee_amount`, `payments.vat_amount`: computed once, at success.
@@ -137,23 +145,27 @@ amount owed, and a merchant statement shows each payment with its fee.
 
 ### 4.2 Posting worker
 
-- Picks `PENDING` postings due now (ShedLock, like the webhook worker), sends the batch, stores Fineract's
-  transaction ids and marks `POSTED`.
+- Each run first closes the days that are over (Africa/Kampala, 10 minutes after midnight so payments finishing at
+  23:59 are in): their entries are grouped into bookings. It then picks `PENDING` bookings due now (ShedLock, like
+  the webhook worker), sends each batch, stores Fineract's transaction id and marks `POSTED`.
 - Retries with backoff on network errors and 5xx. A 4xx that is not "already processed" is a bug or a
-  configuration problem: after 3 tries the posting goes `DEAD` and raises an alert (metric and the admin
+  configuration problem: after 3 tries the booking goes `DEAD` and raises an alert (metric and the admin
   overview), like dead webhooks.
-- Postings for one merchant account go in order, so a payout is never booked before the deposits it pays out.
+- Bookings for one merchant account go in order, so a payout is never booked before the deposits it pays out.
 
 ### 4.3 Balances
 
 - `GET /api/v1/balance` and the UI read a local copy of each Fineract account's balance, refreshed from the
   account summary Fineract returns with every posting and by a periodic sync. The merchant API stays fast and
   keeps working while Fineract is down; the response says how fresh the figure is (`asOf`).
-- Statements (per transaction) are read from Fineract on demand, since they are not on the hot path.
+- Fineract trails by up to a day, since a day is booked once it is over. The balance shown is Fineract's balance
+  plus the entries not booked yet, so merchants see live figures.
+- Statements (per transaction) are read from Fineract on demand, since they are not on the hot path. Fineract has one
+  line per day and provider; the gateway adds the payments behind each line.
 
 ### 4.4 Retiring `ledger_entries`
 
-A migration turns each existing CREDIT into a `PENDING` posting, so the books start with what the gateway already
+A migration turns each existing CREDIT into an entry (booked with its day on the first run), so the books start with what the gateway already
 owes. After the cut-over, `LedgerService` and the table are removed.
 
 ## 5. Direct merchant billing
@@ -191,8 +203,8 @@ once the EFRIS integration exists.
 Three-way, daily:
 
 1. **Provider statement ↔ gateway:** every SUCCESSFUL payment appears on the MTN or Airtel statement and the reverse.
-2. **Gateway ↔ Fineract:** every POSTED posting exists in Fineract by `externalId`, with the same amounts; no
-   posting has stayed `PENDING` past a threshold.
+2. **Gateway ↔ Fineract:** every POSTED booking exists in Fineract by `externalId`, with the same amounts, and
+   equals the sum of its entries; no booking has stayed `PENDING` past a threshold, and no day is left open.
 3. **Fineract ↔ statement:** wallet GL balances (1100, 1110) match the statement closing balances, allowing for
    provider charges.
 
@@ -204,11 +216,41 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 |---|---|---|
 | Q1 | Does the chart of accounts above match how you want to report? Codes and names are placeholders. | Accountant |
 | Q2 | ~~Can a savings charge post VAT to a liability account?~~ **Yes** (phase A spike): the product maps the "VAT on fees" charge to 2200, and paying it books Dr 2100 / Cr 2200. | Answered |
-| Q3 | Savings accounts with very many transactions: does posting stay fast at our expected volume (thousands of payments a day per large merchant)? If not, book one deposit per merchant per provider per day and keep payment detail in the gateway. | Load test in phase C |
+| Q3 | ~~Does posting stay fast as a savings account fills up?~~ **No** (phase C load test, see 8.1): we book per day instead. | Answered |
 | Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? | Tax adviser |
 | Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). | Legal |
 | Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. | You |
 | Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? | You |
+
+### 8.1 Q3: why payments are booked per day
+
+*Load test* (phase C, local Fineract 1.16.1, Nov 2026): 3,000 payment-style batches (deposit, fee add, fee pay) on
+one savings account. No errors and the final balance was exact, but every booking was slower than the one before:
+
+| Bookings already on the account | Time per booking |
+|---|---|
+| 0 | 0.31 s |
+| 1,000 | 0.84 s |
+| 2,000 | 1.57 s |
+| 3,000 | 2.37 s |
+
+Fineract loads and recalculates the account's whole transaction history on every new transaction. Its
+"pivot date" setting (global configs 38/39, `allow-backdated-transaction-before-interest-posting`) only limits that
+to transactions after the last interest posting; our accounts earn 0% so it never applies (tried, no gain,
+settings put back). One booking per payment would reach seconds per payment within days for a busy merchant.
+
+*Decision:* one booking per merchant account, provider and day (about three Fineract transactions per account per
+day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gateway covers it with live balances (4.3).
+
+*Alternative paths*, if the day booking stops being enough or the lag becomes a problem:
+- **Shorter periods** (hourly bookings): less lag, ~24x more transactions. Only the close rule and the key change.
+- **Account rollover**: open a fresh savings account per merchant each year (or at a transaction count) and carry
+  the balance over, so no account grows without end. Needed eventually even with day bookings, after several years.
+- **Per-payment bookings** again: only with rollover at a low transaction count, or a Fineract release that stops
+  re-reading the full history (worth re-running the load test, `scripts/fineract-load.sh`, on each upgrade).
+- **GL journal entries** instead of savings transactions: journal entries do not reload an account's history, but
+  merchant balances would then be GL sub-accounts or computed by the gateway, losing Fineract's per-merchant
+  savings view.
 
 ## 9. Delivery plan
 
@@ -216,7 +258,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 |---|---|---|
 | A | Fineract client in the gateway; idempotent bootstrap (UGX, GL accounts, payment types, charges, both products); Q2 spike. **Done** | No |
 | B | Merchant client and accounts in Fineract on create and on mode change; backfill. **Done** | Merchant page shows the Fineract account(s) (brief 0002) |
-| C | Fee plans; fee computed at success; posting outbox and worker for aggregator and direct payments; load test (Q3) | Fee plan on merchant settings; fee on payment detail |
+| C | Fee plans; fee computed at success; day bookings (outbox and worker) for aggregator and direct payments; load test (Q3). **Done** | Fee plan on merchant settings; fee and booking on payment detail (brief 0003) |
 | D | Balances from Fineract (`asOf`); retire `ledger_entries` | Balance cards and statements |
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report | Report sections |
 | F | Invoices, reminders, the "initiation blocked" flag | Invoices list, billing banner in the portal |
