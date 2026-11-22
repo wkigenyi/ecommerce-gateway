@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobilemoney.gateway.accounting.AccountingEntries.Kind;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 import com.mobilemoney.gateway.provider.ProviderCode;
 
@@ -44,7 +45,8 @@ public class AccountingBookings {
     public record Booking(long id, String key, Kind kind, UUID merchantId, SavingsProduct product,
                           ProviderCode provider, LocalDate valueDate, int seq, int paymentCount, long amount, long fee,
                           long vat, String currency, Status status, int attempts, Instant nextAttemptAt,
-                          String lastError, Long fineractTransactionId, Instant createdAt, Instant postedAt) {}
+                          String lastError, Long fineractTransactionId, Instant createdAt, Instant postedAt,
+                          PaymentChannel channel, String receipt) {}
 
     private record Group(UUID merchantId, String product, String kind, String channel, LocalDate valueDate,
                          String currency) {}
@@ -128,16 +130,42 @@ public class AccountingBookings {
     }
 
     /**
+     * Queues money a merchant paid towards its fees: a deposit to its billing account, due now. The key is
+     * {@code ip-<payment id, base64url>}. Returns the booking id.
+     */
+    @Transactional
+    public long queueInvoicePayment(UUID invoicePaymentId, UUID merchantId, long amount, String currency,
+                                    PaymentChannel channel, String receipt, LocalDate day) {
+        Timestamp now = Timestamp.from(clock.instant());
+        return jdbc.sql("""
+                        insert into accounting_bookings (booking_key, kind, merchant_id, product, value_date, seq,
+                                                         payment_count, amount, fee, vat, currency, status,
+                                                         next_attempt_at, created_at, channel, receipt)
+                        values (:key, 'INVOICE_PAYMENT', :m, 'MERCHANT_BILLING', :day, 1, 0, :amount, 0, 0,
+                                :currency, 'PENDING', :now, :now, :channel, :receipt)
+                        returning id
+                        """)
+                .param("key", "ip-" + base64(invoicePaymentId)).param("m", merchantId).param("day", Date.valueOf(day))
+                .param("amount", amount).param("currency", currency).param("now", now)
+                .param("channel", channel.name()).param("receipt", receipt)
+                .query(Long.class).single();
+    }
+
+    /**
      * The booking's key: {@code <yyyymmdd>-<S|B><M|A|F><seq>-<merchant id, base64url>}, e.g.
      * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Short because
      * Fineract keeps an {@code Idempotency-Key} (this key plus a step such as {@code :deposit}) in 50 characters.
      */
     public static String key(UUID merchantId, SavingsProduct product, String provider, LocalDate day, int seq) {
-        ByteBuffer id = ByteBuffer.allocate(16).putLong(merchantId.getMostSignificantBits())
-                .putLong(merchantId.getLeastSignificantBits());
         return KEY_DATE.format(day) + "-" + (product == SavingsProduct.MERCHANT_SETTLEMENT ? "S" : "B")
                 + (provider == null || provider.isEmpty() ? "F" : provider.substring(0, 1)) + seq + "-"
-                + Base64.getUrlEncoder().withoutPadding().encodeToString(id.array());
+                + base64(merchantId);
+    }
+
+    private static String base64(UUID id) {
+        ByteBuffer bytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits())
+                .putLong(id.getLeastSignificantBits());
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.array());
     }
 
     @Transactional(readOnly = true)
@@ -235,6 +263,7 @@ public class AccountingBookings {
     static Booking row(ResultSet rs, int n) throws SQLException {
         Timestamp posted = rs.getTimestamp("posted_at");
         String provider = rs.getString("provider");
+        String channel = rs.getString("channel");
         return new Booking(rs.getLong("id"), rs.getString("booking_key"), Kind.valueOf(rs.getString("kind")),
                 rs.getObject("merchant_id", UUID.class), SavingsProduct.valueOf(rs.getString("product")),
                 provider == null ? null : ProviderCode.valueOf(provider), rs.getDate("value_date").toLocalDate(),
@@ -242,6 +271,7 @@ public class AccountingBookings {
                 rs.getLong("vat"), rs.getString("currency"), Status.valueOf(rs.getString("status")),
                 rs.getInt("attempts"), rs.getTimestamp("next_attempt_at").toInstant(), rs.getString("last_error"),
                 (Long) rs.getObject("fineract_transaction_id"), rs.getTimestamp("created_at").toInstant(),
-                posted == null ? null : posted.toInstant());
+                posted == null ? null : posted.toInstant(), channel == null ? null : PaymentChannel.valueOf(channel),
+                rs.getString("receipt"));
     }
 }

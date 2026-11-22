@@ -12,12 +12,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.common.msisdn.Msisdn;
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.merchant.WebhookUrls;
@@ -52,10 +54,13 @@ public class PaymentService {
     private final GatewayProperties props;
     private final Clock clock;
     private final GatewayMetrics metrics;
+    private final MerchantBilling billing;
 
     public PaymentService(PaymentRepository payments, MerchantService merchants, NetworkRouter router,
                           ProviderSelector selector, PaymentStatusService status, PaymentEventRecorder events,
-                          TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics) {
+                          TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics,
+                          MerchantBilling billing) {
+        this.billing = billing;
         this.payments = payments;
         this.merchants = merchants;
         this.router = router;
@@ -84,6 +89,14 @@ public class PaymentService {
         Optional<Payment> existing = payments.findByMerchantIdAndIdempotencyKey(merchant.getId(), key);
         if (existing.isPresent()) {
             return replay(existing.get(), requestHash);
+        }
+
+        // 1b. A merchant behind on its bills cannot start LIVE payments (replays above still answer).
+        if (principal.environment() == ApiEnvironment.LIVE) {
+            billing.blockedReason(merchant.getId()).ifPresent(reason -> {
+                throw new ApiException(ErrorCode.BILLING_BLOCKED, "New LIVE payments are blocked: " + reason
+                        + ". Pay the amount due to lift the block.");
+            });
         }
 
         // 2. Validation that depends on configuration / merchant settings.

@@ -319,6 +319,7 @@ branch on:
 | 400 | `UNSUPPORTED_CURRENCY` | Only `UGX` is supported. |
 | 401 | `UNAUTHORIZED` | No `Authorization` header. |
 | 401 | `INVALID_API_KEY` | The key is wrong or revoked. |
+| 402 | `BILLING_BLOCKED` | LIVE only, DIRECT mode: new payments are paused because an invoice is overdue or the fees you owe are over your credit limit (`detail` says which). Pay the amount due and payments resume within minutes. Payments already started still finish; status checks and webhooks keep working. |
 | 403 | `MERCHANT_SUSPENDED` | Your account is suspended. Contact the gateway operator. |
 | 404 | `NOT_FOUND` | No such payment for this key's environment. |
 | 409 | `IDEMPOTENCY_CONFLICT` | `Idempotency-Key` reused with a different body. |

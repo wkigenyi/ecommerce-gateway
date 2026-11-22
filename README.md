@@ -242,6 +242,32 @@ to us).
 - `GET /api/admin/merchants/{id}/ledger` is deprecated (the `ledger_entries` table is gone): it returns the
   settlement balance and payments in the old shape until the UI has moved (brief 0004).
 
+## Billing (direct merchants)
+
+Direct merchants pay platform fees (fee plans, `gateway.billing.direct`), charged to their Fineract billing
+account with every successful LIVE payment.
+
+- **Invoices:** on the 1st at 02:00 Kampala, each merchant with fees in the month before gets one invoice
+  (`INV-YYYYMM-NNNN`) for that month's fees and VAT, fixed from its accounting entries. The statement for the
+  period is the detail. It is due after `INVOICE_DUE_DAYS` (14), with `INVOICE_GRACE_DAYS` (7) of grace.
+  `state`: `OPEN`, `OVERDUE` (in grace), `BLOCKING` (past grace) or `PAID`.
+- **Payments:** an admin records what the merchant paid (`BANK_TRANSFER`, `MTN_COLLECTION` or
+  `AIRTEL_COLLECTION`, with the reference). Each payment is booked in Fineract as a deposit to the billing account.
+  The invoice is `PAID` once payments cover it; paying more leaves credit on the account.
+- **Blocking:** new LIVE payments are refused with `402 BILLING_BLOCKED` while an invoice is unpaid past its grace
+  days, or the fees owed are over the merchant's credit limit (`BILLING_CREDIT_LIMIT`, UGX 500,000; per merchant,
+  0 = prepaid). Replays, status checks, callbacks, webhooks, TEST payments and the portal keep working. The block
+  is re-checked every 5 minutes and right after an invoice payment, and lifts by itself.
+- Admin (also under `/api/ui/admin`): `GET /api/admin/invoices?merchantId=&state=&page=&size=`,
+  `GET /api/admin/invoices/{id}` (with its payments), `POST .../{id}/payments
+  {"amount","channel","reference","paidOn"}`, `PATCH .../{id} {"efrisFdn","efrisVerificationCode"}`,
+  `POST /api/admin/invoices/issue?month=YYYY-MM` (a month's missing invoices, now), and
+  `GET` / `PUT /api/admin/merchants/{id}/billing {"creditLimit"}` (null = default).
+- Portal: `GET /api/ui/portal/billing` (blocked or not, owed, credit left, unpaid invoices),
+  `GET /api/ui/portal/invoices`, `GET /api/ui/portal/invoices/{id}`.
+- Not yet: reminders by email or SMS (the portal shows what is due), a monthly minimum, and EFRIS fiscalisation
+  (the invoice has the fields, filled in by hand).
+
 ## Web UI
 
 The admin console and merchant portal are a separate Next.js app, `mobile-money-ui`. This gateway serves no

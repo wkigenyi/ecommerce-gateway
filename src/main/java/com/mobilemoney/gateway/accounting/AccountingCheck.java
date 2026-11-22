@@ -105,7 +105,9 @@ public class AccountingCheck {
     /** Returns whether the booking passed. */
     private boolean checkBooking(long runId, AccountingBookings.Booking b, MerchantAccounts.Row account) {
         boolean ok = true;
-        Optional<String> totals = results.totalsDifference(b.id());
+        // An invoice payment has no payments behind it.
+        Optional<String> totals = b.kind() == AccountingEntries.Kind.INVOICE_PAYMENT ? Optional.empty()
+                : results.totalsDifference(b.id());
         if (totals.isPresent()) {
             results.addIssue(runId, IssueKind.TOTALS_MISMATCH, b.merchantId(), b.product(), b.key(), null, null,
                     totals.get());
@@ -116,7 +118,7 @@ public class AccountingCheck {
                     "Booking is POSTED but the merchant has no open " + b.product() + " account here");
             return false;
         }
-        boolean deposit = b.kind() == AccountingEntries.Kind.AGGREGATOR_PAYMENT;
+        boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
         // A fee-only booking has no deposit: its transaction id is the last fee payment (VAT when there is VAT).
         long expected = deposit ? b.amount() : -(b.vat() > 0 ? b.vat() : b.fee());
         Optional<FineractAccounts.Transaction> tx = deposit

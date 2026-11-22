@@ -20,7 +20,8 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduc
  * <ul>
  *   <li>MERCHANT_SETTLEMENT (aggregator): what we owe the merchant, each payment adding its amount less fee and
  *       VAT.</li>
- *   <li>MERCHANT_BILLING (direct): fees, each payment taking its fee and VAT; negative = owed to us.</li>
+ *   <li>MERCHANT_BILLING (direct): fees, each payment taking its fee and VAT and each invoice payment adding its
+ *       amount; negative = owed to us.</li>
  * </ul>
  * Without Fineract (disabled, or the account not open yet) {@code booked} is 0 and everything is pending.
  */
@@ -28,8 +29,8 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduc
 public class MerchantBalances {
 
     /**
-     * {@code credits} / {@code debits}: the gateway's totals of the account's payments (gross amounts; fees and
-     * VAT). {@code balance} = {@code booked} + {@code pending}; it also reflects anything booked in Fineract by hand
+     * {@code credits} / {@code debits}: the gateway's totals for the account: money in (gross amounts collected;
+     * invoice payments received) and fees and VAT. {@code pendingPayments} counts both kinds not in the books yet. {@code balance} = {@code booked} + {@code pending}; it also reflects anything booked in Fineract by hand
      * (payouts, adjustments), which the gateway totals do not.
      */
     public record AccountBalance(SavingsProduct product, String currency, long balance, long booked, long pending,
@@ -63,6 +64,14 @@ public class MerchantBalances {
                             left join accounting_bookings b on b.id = en.booking_id
                             left join accts a on a.product = en.product
                             where en.merchant_id = :m
+                            union all
+                            -- money a merchant paid towards its fees
+                            select ip.product, ip.amount, 0, 0, ip.currency,
+                                   (ip.status <> 'POSTED' or a.balance_synced_at is null
+                                    or ip.posted_at > a.balance_synced_at) as pending
+                            from accounting_bookings ip
+                            left join accts a on a.product = ip.product
+                            where ip.merchant_id = :m and ip.kind = 'INVOICE_PAYMENT'
                         )
                         select p.product, a.status, a.fineract_account_no, a.fineract_balance, a.balance_synced_at,
                                coalesce(sum(e.amount - e.fee - e.vat) filter (where e.pending), 0) as pending,

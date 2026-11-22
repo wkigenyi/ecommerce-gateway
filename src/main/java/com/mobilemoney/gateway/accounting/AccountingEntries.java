@@ -47,7 +47,8 @@ public class AccountingEntries {
 
     private static final Logger log = LoggerFactory.getLogger(AccountingEntries.class);
 
-    public enum Kind { AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE }
+    /** {@code INVOICE_PAYMENT} is only ever a booking: money a DIRECT merchant paid towards its fees. */
+    public enum Kind { AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE, INVOICE_PAYMENT }
 
     public record Entry(long id, Kind kind, UUID merchantId, SavingsProduct product, UUID paymentId,
                         ProviderCode provider, String providerRef, long amount, long fee, long vat, String currency,

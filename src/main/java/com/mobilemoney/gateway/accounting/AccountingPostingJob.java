@@ -168,10 +168,13 @@ public class AccountingPostingJob {
             // payments, e.g. by the backfill, book them on their first day).
             LocalDate opened = account.openedAt().atZone(zone).toLocalDate();
             LocalDate date = b.valueDate().isBefore(opened) ? opened : b.valueDate();
-            boolean deposit = b.kind() == AccountingEntries.Kind.AGGREGATOR_PAYMENT;
+            boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
+            String receipt = b.receipt() != null ? b.receipt()
+                    : b.paymentCount() + " payment" + (b.paymentCount() == 1 ? "" : "s");
             var booking = new FineractPoster.Booking(b.key(), account.fineractAccountId(), deposit ? b.amount() : 0,
-                    deposit ? channel(b) : null, b.paymentCount() + " payment" + (b.paymentCount() == 1 ? "" : "s"),
-                    deposit ? FeeCharge.COLLECTION_FEE : FeeCharge.PLATFORM_FEE, b.fee(), b.vat(), date);
+                    deposit ? channel(b) : null, receipt,
+                    b.kind() == AccountingEntries.Kind.AGGREGATOR_PAYMENT ? FeeCharge.COLLECTION_FEE
+                            : FeeCharge.PLATFORM_FEE, b.fee(), b.vat(), date);
             Long tx = poster.post(booking, catalog);
             bookings.markPosted(b.id(), tx);
             posted.increment();
@@ -188,6 +191,9 @@ public class AccountingPostingJob {
     }
 
     private static PaymentChannel channel(Booking b) {
+        if (b.channel() != null) {
+            return b.channel();
+        }
         if (b.provider() == null) {
             throw new IllegalStateException("Booking " + b.key() + " has no provider");
         }

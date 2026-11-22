@@ -37,6 +37,7 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 
 import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
 import com.mobilemoney.gateway.accounting.fineract.FineractStubs;
@@ -516,6 +517,48 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     private void balanceInFineract(long balance) {
         fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/31")).willReturn(okJson(
                 "{\"id\":31,\"summary\":{\"accountBalance\":" + balance + ".000000}}")));
+    }
+
+    // --- invoice payments ---
+
+    @Test
+    void anInvoicePaymentIsBookedAsADepositToTheBillingAccount() throws Exception {
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        UUID merchant = onlyDue(shop);
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + merchant)).willReturn(okJson("{\"id\":7}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/bill-" + merchant)).willReturn(okJson(
+                "{\"id\":41,\"accountNo\":\"000000041\",\"clientId\":7,\"status\":{\"id\":300,\"value\":\"Active\"}}")));
+        makeDue(merchant);
+        job.runOnce();
+        long id = bookings.queueInvoicePayment(UUID.randomUUID(), merchant, 3_068, "UGX",
+                PaymentChannel.BANK_TRANSFER, "STANBIC-0001", CLOSED_DAY);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(5151))));
+
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+
+        var posted = bookings.byId(id).orElseThrow();
+        assertThat(posted.status()).isEqualTo(AccountingBookings.Status.POSTED);
+        assertThat(posted.key()).startsWith("ip-").hasSizeLessThanOrEqualTo(42);
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$.length()", equalTo("1")))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/41/transactions?command=deposit")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":3068")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"paymentTypeId\":"
+                        + setup.catalog().orElseThrow().paymentType(PaymentChannel.BANK_TRANSFER) + ",")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"receiptNumber\":\"STANBIC-0001\""))));
+
+        // The check finds it in Fineract, with no payments behind it to add up.
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/41/transactions/external-id/" + posted.key()))
+                .willReturn(okJson("{\"id\":5151,\"transactionType\":{\"value\":\"Deposit\"},\"entryType\":\"CREDIT\","
+                        + "\"amount\":3068.000000,\"reversed\":false}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/41")).willReturn(okJson(
+                "{\"id\":41,\"summary\":{\"accountBalance\":3068.000000}}")));
+        mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
+                        .with(admin()))
+                .andExpect(status().isOk());
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
+        assertThat(checks.unverified(5000)).noneMatch(b -> b.id() == id);
     }
 
     // --- accounts ---

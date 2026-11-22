@@ -76,10 +76,19 @@ public record GatewayProperties(
      * the amount itself. Admins can override the plan per merchant. VAT is charged on the fee at
      * {@code vatRateBps} (0 = not VAT-registered, 1800 = 18%).
      */
+    /**
+     * @param invoiceDueDays days from issue (the 1st) to the due date
+     * @param graceDays      days after the due date before an unpaid invoice blocks new LIVE payments
+     * @param creditLimit    default for how much a DIRECT merchant may owe in fees (UGX) before new LIVE payments
+     *                       are blocked; admins can set it per merchant, 0 = prepaid
+     */
     public record Billing(
             @DefaultValue("0") int vatRateBps,
             FeeDefaults aggregator,
-            FeeDefaults direct) {}
+            FeeDefaults direct,
+            @DefaultValue("14") int invoiceDueDays,
+            @DefaultValue("7") int graceDays,
+            @DefaultValue("500000") long creditLimit) {}
 
     public record FeeDefaults(int percentBps, long minFee, Long maxFee) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}

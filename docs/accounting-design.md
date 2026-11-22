@@ -189,9 +189,19 @@ report's `missingLedgerCredits` name stay, served from entries, until the UI has
 | Credit limit | UGX 500,000 (a suggestion, not from research: a hard stop before an invoice is even due); 0 = prepaid |
 | VAT | Fees are net of VAT; an 18% VAT line is switched on once we are VAT-registered |
 
-The invoice is built from the merchant's billing account transactions for the month in Fineract, so the invoice
-and the books cannot disagree. Invoices carry fields for EFRIS (fiscal document number, verification code), filled
-once the EFRIS integration exists.
+*As built (phase F):*
+- The invoice totals come from the month's accounting entries (the same figures booked in Fineract, one booking a
+  day), not from reading Fineract: the daily check (section 7) proves Fineract has exactly those bookings, so the
+  invoice and the books still cannot disagree, and invoicing does not depend on Fineract being up.
+- Invoice payments are recorded by an admin and booked as deposits to the billing account (`ip-<payment>` key,
+  payment type = bank or wallet), through the same booking job and check as payments.
+- Blocking checks two things: an invoice unpaid past grace, and fees owed over the credit limit. It is stored per
+  merchant (`merchant_billing`) and re-checked every 5 minutes and after each invoice payment, so initiation only
+  reads one row. Only LIVE initiation is blocked.
+- Not built yet: reminders by email or SMS (no channel exists; the portal shows what is due and when), the
+  monthly minimum (off by default), and EFRIS fiscalisation (the invoice has the fields, set by hand).
+- Invoices carry fields for EFRIS (fiscal document number, verification code), filled once the EFRIS integration
+  exists.
 
 ## 6. Aggregator fees and settlement
 
@@ -274,7 +284,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | C | Fee plans; fee computed at success; day bookings (outbox and worker) for aggregator and direct payments; load test (Q3). **Done** | Fee plan on merchant settings; fee and booking on payment detail (brief 0003) |
 | D | Balances from Fineract (`asOf`) plus what is not booked yet; statements; retire `ledger_entries`. **Done** | Balance cards and statements (brief 0004) |
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**, except removing the deprecated `/ledger` and `missingLedgerCredits`, which waits for the UI to apply brief 0004 | Report sections (brief 0005) |
-| F | Invoices, reminders, the "initiation blocked" flag | Invoices list, billing banner in the portal |
+| F | Invoices, invoice payments, the "initiation blocked" flag (overdue or over the credit limit). **Done**; reminders are the portal banner only, no email/SMS yet | Invoices list, billing banner in the portal (brief 0006) |
 | G | Payouts and settlement batches (manual recording) | Payouts screens |
 
 Each phase ships on its own and leaves the books consistent.

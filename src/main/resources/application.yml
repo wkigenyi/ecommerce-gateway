@@ -144,6 +144,11 @@ gateway:
       percent-bps: ${DIRECT_FEE_BPS:50}
       min-fee: ${DIRECT_FEE_MIN:100}
       max-fee: ${DIRECT_FEE_MAX:2500}
+    # Invoices for DIRECT merchants: issued on the 1st for the month before (Africa/Kampala). Unpaid past the grace
+    # days, or fees owed over the credit limit (UGX; 0 = prepaid), block new LIVE payments until paid.
+    invoice-due-days: ${INVOICE_DUE_DAYS:14}
+    grace-days: ${INVOICE_GRACE_DAYS:7}
+    credit-limit: ${BILLING_CREDIT_LIMIT:500000}
   dashboard:
     # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}
