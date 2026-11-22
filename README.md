@@ -291,6 +291,8 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   (`merchantApiPerMinute`, `currency`, `minAmount`, `maxAmount`). The UI token does not open `/api/admin/**`.
 - Users are listed admins first, then by username. `PATCH .../users/{id} {"enabled": false}` on your own account
   is refused with `400 VALIDATION_FAILED`, on both the admin API and the UI API.
+- `GET /api/ui/admin/reconciliation/report?date=` and `POST /api/ui/admin/reconciliation/run`: the admin
+  reconciliation endpoints, for the UI.
 
 ## Operations
 

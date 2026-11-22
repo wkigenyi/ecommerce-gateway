@@ -45,14 +45,14 @@ class AdminReconciliationController {
     }
 
     /** Report for a UTC day (default: today so far). */
-    @GetMapping("/api/admin/reconciliation/report")
+    @GetMapping({"/api/admin/reconciliation/report", "/api/ui/admin/reconciliation/report"})
     ReconciliationReportService.Report report(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return reports.forDay(date != null ? date : LocalDate.now(clock.withZone(ZoneOffset.UTC)));
     }
 
     /** Runs a reconciliation pass now instead of waiting for the schedule. */
-    @PostMapping("/api/admin/reconciliation/run")
+    @PostMapping({"/api/admin/reconciliation/run", "/api/ui/admin/reconciliation/run"})
     ReconciliationService.RunResult run() {
         return reconciliation.runOnce();
     }

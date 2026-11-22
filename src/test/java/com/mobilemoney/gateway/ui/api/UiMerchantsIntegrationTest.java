@@ -111,6 +111,21 @@ class UiMerchantsIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void reconciliationReportAndRun() throws Exception {
+        mvc.perform(as(adminId, get("/api/ui/admin/reconciliation/report").param("date", "2026-01-15")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.date").value("2026-01-15"))
+                .andExpect(jsonPath("$.totals").isArray())
+                .andExpect(jsonPath("$.overduePending").isArray())
+                .andExpect(jsonPath("$.lateResults").isArray());
+        mvc.perform(as(adminId, post("/api/ui/admin/reconciliation/run")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checked").isNumber());
+        mvc.perform(as(merchantUserId, post("/api/ui/admin/reconciliation/run")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void merchantUsersAndTheBareTokenAreRefused() throws Exception {
         mvc.perform(as(merchantUserId, get("/api/ui/admin/merchants"))).andExpect(status().isForbidden());
         mvc.perform(as(merchantUserId, get("/api/ui/admin/users"))).andExpect(status().isForbidden());
