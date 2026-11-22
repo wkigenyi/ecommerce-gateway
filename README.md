@@ -15,6 +15,11 @@ docker compose up -d postgres          # Postgres on localhost:5433
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
+Or, on Windows, `powershell -ExecutionPolicy Bypass -File scripts/dev-restart.ps1`: starts Postgres, stops a
+running gateway, starts it in the background (log in `target/dev-server.log`) and waits until it is healthy.
+
+Backend changes that need web UI work are handed over as briefs in [docs/ui-handoff](docs/ui-handoff/README.md).
+
 The `dev` profile enables the mock provider and creates an admin user `admin` / `admin123`.
 
 - Web UI: run `mobile-money-ui` against this gateway and sign in as `admin` / `admin123`
