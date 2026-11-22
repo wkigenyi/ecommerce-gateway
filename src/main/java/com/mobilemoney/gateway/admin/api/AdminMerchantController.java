@@ -36,8 +36,12 @@ import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.merchant.ProviderCredentialService;
 import com.mobilemoney.gateway.provider.ProviderCode;
 
+/**
+ * Merchant administration. Also served under {@code /api/ui/admin/merchants} for the web UI (UI client token
+ * plus an ADMIN acting user, see SecurityConfig); each path keeps its own chain's authentication.
+ */
 @RestController
-@RequestMapping("/api/admin/merchants")
+@RequestMapping({"/api/admin/merchants", "/api/ui/admin/merchants"})
 class AdminMerchantController {
 
     private final MerchantService merchants;

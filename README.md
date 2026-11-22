@@ -285,6 +285,10 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 - Portal only: `GET` / `PUT /api/ui/portal/webhook-settings` (`{webhookUrl}`; empty stops webhooks),
   `POST .../webhook-settings/test` (queues a `webhook.test` event) and `POST .../webhook-settings/secret`
   (rotates the signing secret and returns it, once).
+- The admin merchant and user API (`/api/admin/merchants/**`, `/api/admin/users`, the merchant ledger) is also
+  served under `/api/ui/admin/...` with the same bodies; `GET /api/ui/admin/users?merchantId=` lists one
+  merchant's portal users. `GET /api/ui/admin/platform` returns the defaults merchants override
+  (`merchantApiPerMinute`, `currency`, `minAmount`, `maxAmount`). The UI token does not open `/api/admin/**`.
 
 ## Operations
 

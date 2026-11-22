@@ -63,7 +63,7 @@ class AdminReconciliationController {
         return new RecheckResponse(id, status.refresh(id).getStatus().name());
     }
 
-    @GetMapping("/api/admin/merchants/{id}/ledger")
+    @GetMapping({"/api/admin/merchants/{id}/ledger", "/api/ui/admin/merchants/{id}/ledger"})
     LedgerResponse ledger(@PathVariable UUID id, @RequestParam(defaultValue = "0") int page,
                           @RequestParam(defaultValue = "50") int size) {
         merchants.get(id); // 404 for unknown merchants

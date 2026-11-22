@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -20,8 +21,9 @@ import com.mobilemoney.gateway.admin.api.AdminDtos.UpdateUserRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.UserResponse;
 import com.mobilemoney.gateway.user.UserService;
 
+/** User administration; also served under {@code /api/ui/admin/users} for the web UI. */
 @RestController
-@RequestMapping("/api/admin/users")
+@RequestMapping({"/api/admin/users", "/api/ui/admin/users"})
 class AdminUserController {
 
     private final UserService users;
@@ -36,9 +38,11 @@ class AdminUserController {
         return UserResponse.of(users.create(req.username(), req.password(), req.role(), req.merchantId()));
     }
 
+    /** All users, or one merchant's portal users with {@code merchantId}. */
     @GetMapping
-    List<UserResponse> list() {
-        return users.list().stream().map(UserResponse::of).toList();
+    List<UserResponse> list(@RequestParam(required = false) UUID merchantId) {
+        var found = merchantId == null ? users.list() : users.listForMerchant(merchantId);
+        return found.stream().map(UserResponse::of).toList();
     }
 
     @PatchMapping("/{id}")
