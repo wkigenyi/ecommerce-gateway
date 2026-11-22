@@ -263,6 +263,18 @@ is closed. The UI keeps its own session cookie, so these endpoints are stateless
   disabled and locked accounts all get `401 INVALID_CREDENTIALS`, and failures count towards the login
   lockout. Users of a suspended merchant can still sign in.
 
+Data calls also send `X-UI-User: <userId>` (the id `/api/ui/session` returned). The gateway loads that user
+and applies their role: `/api/ui/admin/**` needs an ADMIN, `/api/ui/portal/**` a MERCHANT, and portal data is
+always the user's own merchant. An unknown or disabled user gets `401 UI_USER_INVALID`, so disabling a user
+also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user: keep it on the UI server.
+
+- `GET /api/ui/admin/payments` and `GET /api/ui/portal/payments`: the dashboard's transactions query.
+  Filters `q` (reference, full phone number, payment or provider id), `merchantId` (admin only), `status`,
+  `provider`, `environment`, `from` / `to` (inclusive days in `DASHBOARD_ZONE`); `page` (from 0) and `size`
+  (default 25, at most 100). Newest first, phone numbers masked. Returns
+  `{items, page, size, totalItems, totalPages}`.
+- `GET /api/ui/admin/merchants/options`: `[{id, code, name}]` for the merchant filter.
+
 ## Operations
 
 ### Rate limits and login protection

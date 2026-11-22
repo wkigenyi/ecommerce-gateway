@@ -22,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.merchant.ApiKeyService;
+import com.mobilemoney.gateway.user.UserService;
 
 /**
  * Six filter chains:
@@ -82,20 +83,26 @@ public class SecurityConfig {
     }
 
     /**
-     * Server-to-server API for the web UI. The UI authenticates itself with the UI client token; which user
-     * is signed in is the UI's concern (its own session cookie). Closed when no token is configured.
+     * Server-to-server API for the web UI. The UI authenticates itself with the UI client token and names
+     * the signed-in user in X-UI-User; that user's role then guards {@code /api/ui/admin/**} and
+     * {@code /api/ui/portal/**} as it guards the dashboard. Closed when no token is configured.
      */
     @Bean
     @Order(3)
-    SecurityFilterChain uiApi(HttpSecurity http, GatewayProperties props, JsonMapper json) throws Exception {
+    SecurityFilterChain uiApi(HttpSecurity http, GatewayProperties props, UserService users, JsonMapper json)
+            throws Exception {
         String uiToken = props.security() == null ? null : props.security().uiClientToken();
         return http
                 .securityMatcher("/api/ui/**")
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(r -> r.disable())
-                .addFilterBefore(new UiClientTokenFilter(uiToken), BasicAuthenticationFilter.class)
-                .authorizeHttpRequests(a -> a.anyRequest().hasRole(UiClientTokenFilter.ROLE))
+                .addFilterBefore(new UiClientTokenFilter(uiToken, users::findEnabled, json),
+                        BasicAuthenticationFilter.class)
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers("/api/ui/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/ui/portal/**").hasRole("MERCHANT")
+                        .anyRequest().hasRole(UiClientTokenFilter.ROLE))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(jsonEntryPoint(json,
                                 "UI client token required. Send 'Authorization: Bearer <UI_CLIENT_TOKEN>'"))

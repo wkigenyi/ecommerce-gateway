@@ -27,9 +27,9 @@ import com.mobilemoney.gateway.webhook.WebhookDelivery;
  * portal controllers always pass the logged-in merchant's id, so merchants only ever see their own rows.
  */
 @Component
-class DashboardQueries {
+public class DashboardQueries {
 
-    record PaymentFilter(UUID merchantId, PaymentStatus status, ProviderCode provider, ApiEnvironment environment,
+    public record PaymentFilter(UUID merchantId, PaymentStatus status, ProviderCode provider, ApiEnvironment environment,
                          String q, LocalDate from, LocalDate to) {
         static PaymentFilter none() {
             return new PaymentFilter(null, null, null, null, null, null, null);
@@ -40,7 +40,7 @@ class DashboardQueries {
         }
     }
 
-    record PaymentRow(UUID id, UUID merchantId, String merchantCode, String merchantReference,
+    public record PaymentRow(UUID id, UUID merchantId, String merchantCode, String merchantReference,
                       ProviderCode provider, boolean simulated, ApiEnvironment environment, PaymentStatus status,
                       long amount, String currency, String msisdn, Instant createdAt, Instant completedAt) {}
 
@@ -56,7 +56,7 @@ class DashboardQueries {
 
     record StatusTotal(PaymentStatus status, long count, long amount) {}
 
-    record MerchantOption(UUID id, String code, String name) {}
+    public record MerchantOption(UUID id, String code, String name) {}
 
     private final JdbcClient jdbc;
 
@@ -66,7 +66,7 @@ class DashboardQueries {
 
     // --- payments ---
 
-    PageView<PaymentRow> payments(PaymentFilter f, ZoneId zone, int page, int size, String requestUri) {
+    public PageView<PaymentRow> payments(PaymentFilter f, ZoneId zone, int page, int size, String requestUri) {
         List<String> where = new ArrayList<>();
         Map<String, Object> params = new HashMap<>();
         if (f.merchantId() != null) {
@@ -197,7 +197,7 @@ class DashboardQueries {
 
     // --- merchants ---
 
-    List<MerchantOption> merchantOptions() {
+    public List<MerchantOption> merchantOptions() {
         return jdbc.sql("select id, code, name from merchants order by code")
                 .query((rs, i) -> new MerchantOption(rs.getObject("id", UUID.class), rs.getString("code"),
                         rs.getString("name")))

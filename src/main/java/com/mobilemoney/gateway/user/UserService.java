@@ -2,6 +2,7 @@ package com.mobilemoney.gateway.user;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -40,6 +41,17 @@ public class UserService implements UserDetailsService {
         return users.findByUsernameIgnoreCase(username)
                 .map(u -> AppUserDetails.of(u, loginAttempts.isLocked(u.getUsername())))
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
+    }
+
+    /**
+     * An enabled user by id, for callers that act on a user's behalf without a password (the web UI API).
+     * Disabled or deleted users are empty, so disabling a user also cuts off their UI session.
+     */
+    @Transactional(readOnly = true)
+    public Optional<AppUserDetails> findEnabled(UUID userId) {
+        return users.findById(userId)
+                .filter(AppUser::isEnabled)
+                .map(u -> AppUserDetails.of(u, loginAttempts.isLocked(u.getUsername())));
     }
 
     @Transactional
