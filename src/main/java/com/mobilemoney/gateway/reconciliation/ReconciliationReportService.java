@@ -1,5 +1,7 @@
 package com.mobilemoney.gateway.reconciliation;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -17,7 +19,7 @@ import com.mobilemoney.gateway.common.config.GatewayProperties;
 
 /**
  * Daily (UTC) summary of payments, plus anything that needs a human to look at it. Without provider
- * settlement statements this compares the gateway with itself (statuses, ledger, audit trail); a statement
+ * settlement statements this compares the gateway with itself (statuses, accounting entries, audit trail); a statement
  * import can be added as another issue list later.
  */
 @Service
@@ -33,14 +35,22 @@ public class ReconciliationReportService {
     /**
      * @param overduePending   unresolved and past the timeout: the reconciliation job is not keeping up
      * @param lateResults      EXPIRED payments that later got a final result (the merchant got two webhooks)
-     * @param missingLedgerCredits successful LIVE aggregator payments with no ledger credit
+     * @param missingAccountingEntries successful LIVE payments that should be booked (aggregator, or direct with a
+     *                         fee) but have no accounting entry
      * @param successfulWithoutProviderTransactionId successful real payments without the provider's id
      */
     public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
-                         List<Issue> lateResults, List<Issue> missingLedgerCredits,
+                         List<Issue> lateResults, List<Issue> missingAccountingEntries,
                          List<Issue> successfulWithoutProviderTransactionId) {
+        /** Old name of {@link #missingAccountingEntries}, kept for the UI until it switches (removed in phase E). */
+        @Deprecated(forRemoval = true)
+        @JsonProperty("missingLedgerCredits")
+        public List<Issue> missingLedgerCredits() {
+            return missingAccountingEntries;
+        }
+
         public int issueCount() {
-            return overduePending.size() + missingLedgerCredits.size()
+            return overduePending.size() + missingAccountingEntries.size()
                     + successfulWithoutProviderTransactionId.size();
         }
     }
@@ -91,9 +101,10 @@ public class ReconciliationReportService {
                 .query(ReconciliationReportService::issue).list();
 
         List<Issue> missingCredits = jdbc.sql("select " + ISSUE_COLUMNS + ", p.completed_at as at from payments p "
-                        + "where p.status = 'SUCCESSFUL' and p.account_mode = 'AGGREGATOR' and p.environment = 'LIVE' "
+                        + "where p.status = 'SUCCESSFUL' and p.environment = 'LIVE' "
                         + "and not p.simulated and p.completed_at >= :from and p.completed_at < :to "
-                        + "and not exists (select 1 from ledger_entries l where l.payment_id = p.id) "
+                        + "and (p.account_mode = 'AGGREGATOR' or coalesce(p.fee_amount, 0) + coalesce(p.vat_amount, 0) > 0) "
+                        + "and not exists (select 1 from accounting_entries e where e.payment_id = p.id) "
                         + "order by p.completed_at limit " + MAX_ISSUES)
                 .param("from", from).param("to", to)
                 .query(ReconciliationReportService::issue).list();

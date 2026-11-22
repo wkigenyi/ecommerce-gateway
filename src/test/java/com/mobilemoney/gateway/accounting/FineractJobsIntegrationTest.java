@@ -10,6 +10,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -29,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
@@ -39,6 +41,8 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduc
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
 import com.mobilemoney.gateway.accounting.fineract.FineractStubs;
 import com.mobilemoney.gateway.payment.PaymentRepository;
+import com.mobilemoney.gateway.user.UserRole;
+import com.mobilemoney.gateway.user.UserService;
 
 /** The Fineract jobs (opening accounts, closing days and sending bookings) with Fineract enabled, against a WireMock stand-in. */
 class FineractJobsIntegrationTest extends IntegrationTest {
@@ -85,6 +89,9 @@ class FineractJobsIntegrationTest extends IntegrationTest {
 
     @Autowired
     PaymentRepository payments;
+
+    @Autowired
+    UserService users;
 
     @BeforeEach
     void setUp() {
@@ -292,6 +299,142 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     private void makeBookingsDue(UUID merchant) {
         jdbc.sql("update accounting_bookings set next_attempt_at = now() where merchant_id = :m and status = 'PENDING'")
                 .param("m", merchant).update();
+    }
+
+    // --- balances and statements ---
+
+    @Test
+    void aBalanceIsTheBooksPlusWhatIsNotBookedYet() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        UUID first = entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 0);
+        entry(shop, "MTN", CLOSED_DAY, 3_000, 90, 0);
+        UUID open = entry(shop, "MTN", LocalDate.now(ZoneId.of("Africa/Kampala")).plusDays(1), 1_000, 30, 0);
+        String admin = newUser(UserRole.ADMIN, null);
+        String user = newUser(UserRole.MERCHANT, merchant);
+
+        // Nothing read from Fineract yet: all of it is pending.
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/balances", merchant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accounts.length()").value(1))
+                .andExpect(jsonPath("$.accounts[0].product").value("MERCHANT_SETTLEMENT"))
+                .andExpect(jsonPath("$.accounts[0].balance").value(8_730))
+                .andExpect(jsonPath("$.accounts[0].booked").value(0))
+                .andExpect(jsonPath("$.accounts[0].pending").value(8_730))
+                .andExpect(jsonPath("$.accounts[0].pendingPayments").value(3))
+                .andExpect(jsonPath("$.accounts[0].asOf").doesNotExist());
+
+        // The day is booked, and the account read right after: 8,000 less 240 in the books, the open day pending.
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(4242))));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/9")).willReturn(okJson(
+                "{\"id\":9,\"summary\":{\"accountBalance\":7760.000000}}")));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/balances", merchant)))
+                .andExpect(jsonPath("$.accounts[0].balance").value(8_730))
+                .andExpect(jsonPath("$.accounts[0].booked").value(7_760))
+                .andExpect(jsonPath("$.accounts[0].pending").value(970))
+                .andExpect(jsonPath("$.accounts[0].pendingPayments").value(1))
+                .andExpect(jsonPath("$.accounts[0].credits").value(9_000))
+                .andExpect(jsonPath("$.accounts[0].debits").value(270))
+                .andExpect(jsonPath("$.accounts[0].asOf").isString())
+                .andExpect(jsonPath("$.accounts[0].accountStatus").value("OPEN"))
+                .andExpect(jsonPath("$.accounts[0].fineractAccountNo").value("000000009"));
+        // Merchant users: the same figures, without Fineract internals. The merchant API agrees.
+        mvc.perform(as(user, MockMvcRequestBuilders.get("/api/ui/portal/balances")))
+                .andExpect(jsonPath("$.accounts[0].balance").value(8_730))
+                .andExpect(jsonPath("$.accounts[0].fineractAccountNo").doesNotExist());
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/balance").header("Authorization", shop.bearer()))
+                .andExpect(jsonPath("$.balances[0].balance").value(8_730))
+                .andExpect(jsonPath("$.balances[0].booked").value(7_760))
+                .andExpect(jsonPath("$.balances[0].pending").value(970));
+
+        // Something booked in Fineract by hand (a payout, say) shows once the account is read again.
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/9")).willReturn(okJson(
+                "{\"id\":9,\"summary\":{\"accountBalance\":2760.000000}}")));
+        jdbc.sql("update fineract_merchant_accounts set balance_synced_at = now() - interval '1 hour' "
+                + "where merchant_id = :m").param("m", merchant).update();
+        postingJob.refreshStaleBalances();
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/balances", merchant)))
+                .andExpect(jsonPath("$.accounts[0].balance").value(3_730));
+
+        // The statement: one line per payment, newest first, with totals.
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/statement", merchant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[0].paymentId").value(open.toString()))
+                .andExpect(jsonPath("$.items[0].status").value("AWAITING_DAY_END"))
+                .andExpect(jsonPath("$.items[0].net").value(970))
+                .andExpect(jsonPath("$.items[2].paymentId").value(first.toString()))
+                .andExpect(jsonPath("$.items[2].status").value("POSTED"))
+                .andExpect(jsonPath("$.items[2].bookingKey").value(booking(first).key()))
+                .andExpect(jsonPath("$.totals.payments").value(3))
+                .andExpect(jsonPath("$.totals.amount").value(9_000))
+                .andExpect(jsonPath("$.totals.fee").value(270))
+                .andExpect(jsonPath("$.totals.net").value(8_730));
+        mvc.perform(as(user, MockMvcRequestBuilders.get("/api/ui/portal/statement").param("from", CLOSED_DAY.toString())
+                        .param("to", CLOSED_DAY.toString())))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.totals.net").value(7_760))
+                .andExpect(jsonPath("$.items[0].bookingKey").doesNotExist());
+        mvc.perform(as(user, MockMvcRequestBuilders.get("/api/ui/portal/statement").param("from", CLOSED_DAY.toString())
+                        .param("to", CLOSED_DAY.minusDays(1).toString())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminsSeeTheAccountAsFineractHasIt() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        String admin = newUser(UserRole.ADMIN, null);
+        // As Fineract 1.16.1 answers (trimmed).
+        fineract.stubFor(get(urlEqualTo(
+                "/api/v1/savingsaccounts/9/transactions/search?offset=0&limit=50&orderBy=id&sortOrder=DESC"))
+                .willReturn(okJson("""
+                        {"total":2,"content":[
+                          {"id":5,"transactionType":{"id":7,"value":"Pay Charge"},"entryType":"DEBIT",
+                           "date":[2026,11,22],"amount":240.000000,"runningBalance":7760.000000,"reversed":false},
+                          {"id":4,"transactionType":{"id":1,"value":"Deposit"},"entryType":"CREDIT",
+                           "externalId":"20261120-SM1-AaIC_WezffKmQqy-WegY5Q","date":[2026,11,22],
+                           "paymentDetailData":{"id":1,"paymentType":{"id":4,"name":"MTN collection"},
+                                                "receiptNumber":"2 payments"},
+                           "amount":8000.000000,"runningBalance":8000.000000,"reversed":false}]}
+                        """)));
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fineractAccountNo").value("000000009"))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].type").value("Pay Charge"))
+                .andExpect(jsonPath("$.items[0].amount").value(-240))
+                .andExpect(jsonPath("$.items[0].date").value("2026-11-22"))
+                .andExpect(jsonPath("$.items[1].amount").value(8_000))
+                .andExpect(jsonPath("$.items[1].runningBalance").value(8_000))
+                .andExpect(jsonPath("$.items[1].externalId").value("20261120-SM1-AaIC_WezffKmQqy-WegY5Q"))
+                .andExpect(jsonPath("$.items[1].paymentType").value("MTN collection"))
+                .andExpect(jsonPath("$.items[1].receiptNumber").value("2 payments"));
+        // No billing account: a conflict, not an error.
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)
+                        .param("product", "MERCHANT_BILLING")))
+                .andExpect(status().isConflict());
+        // Fineract down: 503.
+        fineract.stubFor(get(urlEqualTo(
+                "/api/v1/savingsaccounts/9/transactions/search?offset=0&limit=50&orderBy=id&sortOrder=DESC"))
+                .willReturn(aResponse().withStatus(503)));
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ACCOUNTING_UNAVAILABLE"));
+    }
+
+    private MockHttpServletRequestBuilder as(String userId, MockHttpServletRequestBuilder request) {
+        return request.header("Authorization", "Bearer test-ui-token").header("X-UI-User", userId);
+    }
+
+    private String newUser(UserRole role, UUID merchantId) {
+        return users.create("fj-" + UUID.randomUUID().toString().substring(0, 8), "correct-password", role,
+                merchantId).getId().toString();
     }
 
     // --- accounts ---

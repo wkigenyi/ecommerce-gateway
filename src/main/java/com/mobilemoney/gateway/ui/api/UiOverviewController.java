@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mobilemoney.gateway.ledger.LedgerService;
+import com.mobilemoney.gateway.accounting.MerchantBalances;
+import com.mobilemoney.gateway.accounting.MerchantBalances.AccountBalance;
 import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
@@ -42,16 +43,16 @@ class UiOverviewController {
 
     private final UiQueries queries;
     private final ReconciliationReportService reports;
-    private final LedgerService ledger;
+    private final MerchantBalances balances;
     private final MerchantService merchants;
     private final Fmt fmt;
     private final Clock clock;
 
-    UiOverviewController(UiQueries queries, ReconciliationReportService reports, LedgerService ledger,
+    UiOverviewController(UiQueries queries, ReconciliationReportService reports, MerchantBalances balances,
                          MerchantService merchants, Fmt fmt, Clock clock) {
         this.queries = queries;
         this.reports = reports;
-        this.ledger = ledger;
+        this.balances = balances;
         this.merchants = merchants;
         this.fmt = fmt;
         this.clock = clock;
@@ -72,7 +73,9 @@ class UiOverviewController {
         Merchant m = merchants.get(user.merchantId());
         Instant since = clock.instant().minus(PORTAL_WINDOW);
         return new PortalOverview(m.getName(), m.getAccountMode(), since,
-                totals(queries.statusTotals(m.getId(), since)), ledger.balances(m.getId()),
+                totals(queries.statusTotals(m.getId(), since)),
+                balances.settlement(m.getId()).stream().map(AccountBalance::withoutInternals).toList(),
+                balances.forMerchant(m.getId()).stream().map(AccountBalance::withoutInternals).toList(),
                 queries.webhookCount(m.getId(), WebhookDelivery.Status.DEAD));
     }
 
@@ -90,5 +93,6 @@ class UiOverviewController {
                          long pendingWebhooks, long deadWebhooks, int reconciliationIssues) {}
 
     record PortalOverview(String merchantName, AccountMode accountMode, Instant since, List<StatusTotal> totals,
-                          List<LedgerService.Balance> balances, long deadWebhooks) {}
+                          List<MerchantBalances.AccountBalance> balances,
+                          List<MerchantBalances.AccountBalance> accounts, long deadWebhooks) {}
 }

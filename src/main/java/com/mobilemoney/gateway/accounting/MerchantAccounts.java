@@ -34,7 +34,8 @@ public class MerchantAccounts {
 
     public record Row(long id, UUID merchantId, SavingsProduct product, Status status, Long fineractClientId,
                       Long fineractAccountId, String fineractAccountNo, int attempts, Instant nextAttemptAt,
-                      String lastError, Instant createdAt, Instant openedAt) {}
+                      String lastError, Instant createdAt, Instant openedAt, Long fineractBalance,
+                      Instant balanceSyncedAt) {}
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -117,6 +118,30 @@ public class MerchantAccounts {
                 .update();
     }
 
+    /** Stores the balance read from Fineract; {@code readAt} is taken before the read. */
+    @Transactional
+    public void recordBalance(long id, long balance, Instant readAt) {
+        jdbc.sql("update fineract_merchant_accounts set fineract_balance = :b, balance_synced_at = :at where id = :id")
+                .param("b", balance)
+                .param("at", Timestamp.from(readAt))
+                .param("id", id)
+                .update();
+    }
+
+    /** OPEN accounts whose balance was never read, or not since {@code before}; the stalest first. */
+    @Transactional(readOnly = true)
+    public List<Row> staleBalances(Instant before, int limit) {
+        return jdbc.sql("""
+                        select * from fineract_merchant_accounts
+                        where status = 'OPEN' and (balance_synced_at is null or balance_synced_at < :before)
+                        order by balance_synced_at nulls first, id limit :limit
+                        """)
+                .param("before", Timestamp.from(before))
+                .param("limit", limit)
+                .query(MerchantAccounts::row)
+                .list();
+    }
+
     /** Puts a merchant's FAILED accounts back in the queue, due now. Returns how many. */
     @Transactional
     public int retryFailed(UUID merchantId) {
@@ -139,11 +164,13 @@ public class MerchantAccounts {
 
     private static Row row(ResultSet rs, int n) throws SQLException {
         Timestamp opened = rs.getTimestamp("opened_at");
+        Timestamp synced = rs.getTimestamp("balance_synced_at");
         return new Row(rs.getLong("id"), rs.getObject("merchant_id", UUID.class),
                 SavingsProduct.valueOf(rs.getString("product")), Status.valueOf(rs.getString("status")),
                 (Long) rs.getObject("fineract_client_id"), (Long) rs.getObject("fineract_account_id"),
                 rs.getString("fineract_account_no"), rs.getInt("attempts"),
                 rs.getTimestamp("next_attempt_at").toInstant(), rs.getString("last_error"),
-                rs.getTimestamp("created_at").toInstant(), opened == null ? null : opened.toInstant());
+                rs.getTimestamp("created_at").toInstant(), opened == null ? null : opened.toInstant(),
+                (Long) rs.getObject("fineract_balance"), synced == null ? null : synced.toInstant());
     }
 }

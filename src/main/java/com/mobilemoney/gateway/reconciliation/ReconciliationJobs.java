@@ -40,10 +40,10 @@ class ReconciliationJobs {
     void dailyReport() {
         var report = reports.forDay(LocalDate.now(clock.withZone(ZoneOffset.UTC)).minusDays(1));
         if (report.issueCount() > 0) {
-            log.warn("Reconciliation report {}: {} issue(s) - overdue {}, late results {}, missing ledger credits {}, "
+            log.warn("Reconciliation report {}: {} issue(s) - overdue {}, late results {}, missing accounting entries {}, "
                             + "successful without provider id {}", report.date(), report.issueCount(),
                     report.overduePending().size(), report.lateResults().size(),
-                    report.missingLedgerCredits().size(), report.successfulWithoutProviderTransactionId().size());
+                    report.missingAccountingEntries().size(), report.successfulWithoutProviderTransactionId().size());
         } else {
             log.info("Reconciliation report {}: no issues ({} payments)", report.date(), report.totalPayments());
         }

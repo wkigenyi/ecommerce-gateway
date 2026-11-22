@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 import com.mobilemoney.gateway.accounting.AccountingBookings.Booking;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.FeeCharge;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
+import com.mobilemoney.gateway.accounting.fineract.FineractAccounts;
 import com.mobilemoney.gateway.accounting.fineract.FineractCatalog;
 import com.mobilemoney.gateway.accounting.fineract.FineractException;
 import com.mobilemoney.gateway.accounting.fineract.FineractPoster;
@@ -40,6 +41,10 @@ import com.mobilemoney.gateway.provider.ProviderHttp;
  * is retried a few times and then marked DEAD for an admin. Bookings for one account are sent in order: one is
  * not sent while an older one for the same account is pending, and a failure stops that account for the run.
  *
+ * <p>It also keeps each account's balance copy fresh (see {@link MerchantBalances}): read after every booking it
+ * posts, and for accounts not read for {@link #BALANCE_MAX_AGE}. Reading here, in the same job as posting, means a
+ * booking is never half in the copy and half pending.
+ *
  * <p>Metrics: {@code gateway.accounting.bookings} (gauge by status PENDING / DEAD),
  * {@code gateway.accounting.entries.unbooked} (gauge: payments whose day is not closed yet) and
  * {@code gateway.accounting.bookings.posted} (counter).
@@ -53,6 +58,9 @@ public class AccountingPostingJob {
     private static final int MAX_REFUSED_ATTEMPTS = 3;
     /** A day is closed this long after it ended, so a payment committed just after midnight is still in it. */
     static final Duration CLOSE_GRACE = Duration.ofMinutes(10);
+    static final Duration BALANCE_MAX_AGE = Duration.ofMinutes(10);
+    private static final Duration STALE_CHECK_EVERY = Duration.ofMinutes(1);
+    private static final int STALE_PER_RUN = 20;
     private static final Duration WAIT_FOR_ACCOUNT = Duration.ofSeconds(30);
     private static final List<Duration> BACKOFF = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2),
             Duration.ofMinutes(10), Duration.ofMinutes(30), Duration.ofHours(1));
@@ -61,17 +69,21 @@ public class AccountingPostingJob {
     private final MerchantAccounts accounts;
     private final FineractSetup setup;
     private final FineractPoster poster;
+    private final FineractAccounts fineractAccounts;
     private final GatewayProperties props;
     private final Clock clock;
     private final Counter posted;
+    private Instant nextStaleCheck = Instant.MIN;
 
     public AccountingPostingJob(AccountingBookings bookings, AccountingEntries entries, MerchantAccounts accounts,
-                                FineractSetup setup, FineractPoster poster, GatewayProperties props, Clock clock,
+                                FineractSetup setup, FineractPoster poster, FineractAccounts fineractAccounts,
+                                GatewayProperties props, Clock clock,
                                 MeterRegistry meters) {
         this.bookings = bookings;
         this.accounts = accounts;
         this.setup = setup;
         this.poster = poster;
+        this.fineractAccounts = fineractAccounts;
         this.props = props;
         this.clock = clock;
         this.posted = Counter.builder("gateway.accounting.bookings.posted")
@@ -114,7 +126,29 @@ public class AccountingPostingJob {
                 stopped.add(account);
             }
         }
+        if (!clock.instant().isBefore(nextStaleCheck)) {
+            nextStaleCheck = clock.instant().plus(STALE_CHECK_EVERY);
+            refreshStaleBalances();
+        }
         return booked;
+    }
+
+    /** Reads the balance of accounts not read for {@link #BALANCE_MAX_AGE}, a few at a time. */
+    public void refreshStaleBalances() {
+        for (MerchantAccounts.Row a : accounts.staleBalances(clock.instant().minus(BALANCE_MAX_AGE), STALE_PER_RUN)) {
+            readBalance(a);
+        }
+    }
+
+    /** Best effort: a failed read leaves the old copy, and the account is read again later. */
+    private void readBalance(MerchantAccounts.Row a) {
+        Instant readAt = clock.instant();
+        try {
+            accounts.recordBalance(a.id(), fineractAccounts.balance(a.fineractAccountId()), readAt);
+        } catch (RuntimeException e) {
+            log.warn("Could not read the Fineract balance of {} account {} for merchant {}: {}", a.product(),
+                    a.fineractAccountNo(), a.merchantId(), ProviderHttp.rootMessage(e));
+        }
     }
 
     private boolean send(Booking b, FineractCatalog catalog, ZoneId zone) {
@@ -141,6 +175,7 @@ public class AccountingPostingJob {
             Long tx = poster.post(booking, catalog);
             bookings.markPosted(b.id(), tx);
             posted.increment();
+            readBalance(account);
             log.info("Posted {} in Fineract ({} payments, amount {}, fee {}, VAT {}, transaction {})", b.key(),
                     b.paymentCount(), b.amount(), b.fee(), b.vat(), tx);
             return true;

@@ -44,6 +44,9 @@ import com.mobilemoney.gateway.payment.PaymentRepository;
 class MtnPaymentFlowIntegrationTest extends IntegrationTest {
 
     @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    @Autowired
     AccountingEntries entries;
 
     @Autowired
@@ -107,13 +110,18 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
             assertThat(p.at("/providerTransactionId").asString()).isEqualTo("987654321");
         });
 
-        // A successful LIVE aggregator payment is credited to the merchant's ledger, exactly once.
+        // A successful LIVE aggregator payment is owed to the merchant, less our 3% fee, exactly once. Its day is not
+        // booked in Fineract yet, so it is pending.
         callback("{\"externalId\":\"" + paymentId + "\"}").andExpect(status().isOk());
         JsonNode balance = parse(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .get("/api/v1/balance").header("Authorization", m.bearer()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(balance.at("/balances/0/currency").asString()).isEqualTo("UGX");
-        assertThat(balance.at("/balances/0/balance").asLong()).isEqualTo(5000);
+        assertThat(balance.at("/balances/0/balance").asLong()).isEqualTo(4850);
+        assertThat(balance.at("/balances/0/pending").asLong()).isEqualTo(4850);
+        assertThat(balance.at("/balances/0/booked").asLong()).isZero();
+        assertThat(balance.at("/balances/0/credits").asLong()).isEqualTo(5000);
+        assertThat(balance.at("/balances/0/debits").asLong()).isEqualTo(150);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .get("/api/admin/merchants/{id}/ledger", m.id()).with(admin()))
                 .andExpect(jsonPath("$.entries.length()").value(1))
@@ -130,6 +138,12 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
         assertThat(posting.vat()).isZero();
         assertThat(posting.providerRef()).isEqualTo(ref);
         assertThat(posting.bookingId()).isNull(); // booked once its day is over
+
+        // Reconciliation flags a payment that should be booked but has no entry.
+        jdbc.sql("delete from accounting_entries where payment_id = :p").param("p", UUID.fromString(paymentId)).update();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/admin/reconciliation/report").with(admin()))
+                .andExpect(jsonPath("$.missingAccountingEntries[*].paymentId").value(org.hamcrest.Matchers.hasItem(paymentId)));
     }
 
     @Test

@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mobilemoney.gateway.ledger.LedgerService;
+import com.mobilemoney.gateway.accounting.MerchantBalances;
+import com.mobilemoney.gateway.accounting.MerchantStatements;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.payment.PaymentStatusService;
 import com.mobilemoney.gateway.reconciliation.ReconciliationReportService;
@@ -22,24 +23,30 @@ import com.mobilemoney.gateway.reconciliation.ReconciliationService;
 @RestController
 class AdminReconciliationController {
 
-    record LedgerResponse(UUID merchantId, List<LedgerService.Balance> balances, List<LedgerService.Entry> entries) {}
+    /** The retired ledger's response, kept until the UI reads {@code /balances} and {@code /statement}. */
+    @SuppressWarnings("removal")
+    record LedgerResponse(UUID merchantId, List<MerchantBalances.AccountBalance> balances,
+                          List<MerchantStatements.LedgerEntry> entries) {}
 
     record RecheckResponse(UUID paymentId, String status) {}
 
     private final ReconciliationService reconciliation;
     private final ReconciliationReportService reports;
     private final PaymentStatusService status;
-    private final LedgerService ledger;
+    private final MerchantBalances balances;
+    private final MerchantStatements statements;
     private final MerchantService merchants;
     private final Clock clock;
 
     AdminReconciliationController(ReconciliationService reconciliation, ReconciliationReportService reports,
-                                  PaymentStatusService status, LedgerService ledger, MerchantService merchants,
+                                  PaymentStatusService status, MerchantBalances balances,
+                                  MerchantStatements statements, MerchantService merchants,
                                   Clock clock) {
         this.reconciliation = reconciliation;
         this.reports = reports;
         this.status = status;
-        this.ledger = ledger;
+        this.balances = balances;
+        this.statements = statements;
         this.merchants = merchants;
         this.clock = clock;
     }
@@ -63,11 +70,17 @@ class AdminReconciliationController {
         return new RecheckResponse(id, status.refresh(id).getStatus().name());
     }
 
+    /**
+     * Deprecated: the ledger is retired (phase D). Settlement balance and payments, in the old shape; use
+     * {@code /api/ui/admin/merchants/{id}/balances} and {@code .../statement}. Removed in phase E.
+     */
+    @Deprecated(forRemoval = true)
+    @SuppressWarnings("removal")
     @GetMapping({"/api/admin/merchants/{id}/ledger", "/api/ui/admin/merchants/{id}/ledger"})
     LedgerResponse ledger(@PathVariable UUID id, @RequestParam(defaultValue = "0") int page,
                           @RequestParam(defaultValue = "50") int size) {
         merchants.get(id); // 404 for unknown merchants
         int s = Math.clamp(size, 1, 200);
-        return new LedgerResponse(id, ledger.balances(id), ledger.entries(id, s, Math.max(page, 0) * s));
+        return new LedgerResponse(id, balances.settlement(id), statements.ledgerEntries(id, Math.max(page, 0) * s, s));
     }
 }

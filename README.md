@@ -208,20 +208,32 @@ Admin:
   environment and status, plus issue lists:
   - `overduePending`: past the timeout but unresolved, so the job is not keeping up.
   - `lateResults`: expired payments that later got a final result.
-  - `missingLedgerCredits`
+  - `missingAccountingEntries`: successful LIVE payments that should be booked (aggregator, or direct with a fee)
+    but have no accounting entry. Also sent as `missingLedgerCredits`, its old name, until phase E.
   - `successfulWithoutProviderTransactionId`
 
   Yesterday's report is logged every day at 00:15 UTC, as a warning when it has issues.
 
-## Ledger (aggregator merchants)
+## Balances and statements
 
-Money collected into the platform's provider accounts is owed to the merchant. Every successful **LIVE**
-payment of an `AGGREGATOR` merchant writes a `CREDIT` in the same transaction as the status change, at most once
-per payment. TEST payments and DIRECT merchants (paid straight into their own accounts) have no ledger. Debits
-for settlements and refunds are not implemented yet.
+Apache Fineract is the books (docs/accounting-design.md). Each successful **LIVE** payment is recorded as an
+accounting entry in the same transaction as its status change, with its fee, and booked in Fineract once its day
+is over (one booking per merchant account, provider and day). TEST payments are never booked.
 
-- Merchant: `GET /api/v1/balance` → `{"accountMode":"AGGREGATOR","balances":[{"currency":"UGX","credits":…,"debits":0,"balance":…}]}`
-- Admin: `GET /api/admin/merchants/{id}/ledger?page=&size=` (balances and entries)
+A balance is the last balance read from the merchant's Fineract account (`booked`, as of `asOf`; read after every
+booking and every 10 minutes) plus the payments not in that figure yet (`pending`). Aggregator merchants have a
+settlement account (what we owe them: gross less fees); direct merchants a billing account (fees; negative = owed
+to us).
+
+- Merchant: `GET /api/v1/balance` →
+  `{"accountMode":"AGGREGATOR","balances":[{"currency":"UGX","credits":…,"debits":…,"balance":…,"booked":…,"pending":…,"asOf":…}]}`.
+  Settlement only. `credits` / `debits`: gross collected and fees, all time. `balance` is net of fees.
+- UI: `GET /api/ui/admin/merchants/{id}/balances`, `GET /api/ui/portal/balances` (every account),
+  `GET .../statement?product=&from=&to=&page=&size=` (one line per payment, with totals), and for admins
+  `GET /api/ui/admin/merchants/{id}/fineract-transactions?product=&page=&size=` (the account as Fineract has
+  it, read on demand).
+- `GET /api/admin/merchants/{id}/ledger` is deprecated (the `ledger_entries` table is gone): it returns the
+  settlement balance and payments in the old shape until phase E.
 
 ## Web UI
 
@@ -268,7 +280,7 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 - Portal only: `GET` / `PUT /api/ui/portal/webhook-settings` (`{webhookUrl}`; empty stops webhooks),
   `POST .../webhook-settings/test` (queues a `webhook.test` event) and `POST .../webhook-settings/secret`
   (rotates the signing secret and returns it, once).
-- The admin merchant and user API (`/api/admin/merchants/**`, `/api/admin/users`, the merchant ledger) is also
+- The admin merchant and user API (`/api/admin/merchants/**`, `/api/admin/users`) is also
   served under `/api/ui/admin/...` with the same bodies; `GET /api/ui/admin/users?merchantId=` lists one
   merchant's portal users. `GET /api/ui/admin/platform` returns the defaults merchants override
   (`merchantApiPerMinute`, `currency`, `minAmount`, `maxAmount`). The UI token does not open `/api/admin/**`.

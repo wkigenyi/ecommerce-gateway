@@ -117,13 +117,18 @@ class ReconciliationIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.checked").isNumber());
         mvc.perform(get("/api/admin/reconciliation/report").param("date", "2026-01-01").with(admin()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalPayments").value(0));
+                .andExpect(jsonPath("$.totalPayments").value(0))
+                .andExpect(jsonPath("$.missingAccountingEntries").isArray())
+                // the old name, until the UI switches
+                .andExpect(jsonPath("$.missingLedgerCredits").isArray());
 
-        // TEST (simulated) payments never touch the ledger.
+        // TEST (simulated) payments are never booked: the settlement balance stays 0.
         mvc.perform(get("/api/v1/balance").header("Authorization", merchant.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accountMode").value("AGGREGATOR"))
-                .andExpect(jsonPath("$.balances").isEmpty());
+                .andExpect(jsonPath("$.balances[0].balance").value(0))
+                .andExpect(jsonPath("$.balances[0].pending").value(0))
+                .andExpect(jsonPath("$.balances[0].asOf").doesNotExist());
         mvc.perform(get("/api/admin/merchants/{id}/ledger", merchant.id()).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.entries").isEmpty());

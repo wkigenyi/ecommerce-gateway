@@ -156,18 +156,21 @@ shows one line per day and provider.
 
 ### 4.3 Balances
 
-- `GET /api/v1/balance` and the UI read a local copy of each Fineract account's balance, refreshed from the
-  account summary Fineract returns with every posting and by a periodic sync. The merchant API stays fast and
-  keeps working while Fineract is down; the response says how fresh the figure is (`asOf`).
-- Fineract trails by up to a day, since a day is booked once it is over. The balance shown is Fineract's balance
-  plus the entries not booked yet, so merchants see live figures.
-- Statements (per transaction) are read from Fineract on demand, since they are not on the hot path. Fineract has one
-  line per day and provider; the gateway adds the payments behind each line.
+- A balance is the last balance read from the merchant's Fineract account (`booked`, as of `asOf`) plus the
+  payments not in that figure yet (`pending`): entries whose day is not booked, or whose booking was posted after
+  the read. Merchants see live figures although Fineract trails by up to a day, and the merchant API stays fast
+  and keeps working while Fineract is down.
+- The copy (`fineract_merchant_accounts.fineract_balance`, `balance_synced_at`) is read after every booking and for
+  any account not read for 10 minutes, by the booking job itself, so a booking is never counted in both parts.
+  Anything booked in Fineract by hand (payouts, adjustments) shows at the next read.
+- Statements come from the gateway, one line per payment (Fineract has one line per day and provider). Admins
+  can also see the account as Fineract has it, read on demand.
 
 ### 4.4 Retiring `ledger_entries`
 
-A migration turns each existing CREDIT into an entry (booked with its day on the first run), so the books start with what the gateway already
-owes. After the cut-over, `LedgerService` and the table are removed.
+V6 turned each existing CREDIT into an entry, booked with its day on the first run. V8 (phase D) copies any
+credit still missing one and drops the table; `LedgerService` is gone. The admin `/ledger` endpoint and the
+report's `missingLedgerCredits` name stay, served from entries, until the UI has moved (removed in phase E).
 
 ## 5. Direct merchant billing
 
@@ -260,8 +263,8 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | A | Fineract client in the gateway; idempotent bootstrap (UGX, GL accounts, payment types, charges, both products); Q2 spike. **Done** | No |
 | B | Merchant client and accounts in Fineract on create and on mode change; backfill. **Done** | Merchant page shows the Fineract account(s) (brief 0002) |
 | C | Fee plans; fee computed at success; day bookings (outbox and worker) for aggregator and direct payments; load test (Q3). **Done** | Fee plan on merchant settings; fee and booking on payment detail (brief 0003) |
-| D | Balances from Fineract (`asOf`); retire `ledger_entries` | Balance cards and statements |
-| E | Reconciliation: gateway ↔ Fineract checks in the daily report | Report sections |
+| D | Balances from Fineract (`asOf`) plus what is not booked yet; statements; retire `ledger_entries`. **Done** | Balance cards and statements (brief 0004) |
+| E | Reconciliation: gateway ↔ Fineract checks in the daily report; remove the deprecated `/ledger` and `missingLedgerCredits` | Report sections |
 | F | Invoices, reminders, the "initiation blocked" flag | Invoices list, billing banner in the portal |
 | G | Payouts and settlement batches (manual recording) | Payouts screens |
 
