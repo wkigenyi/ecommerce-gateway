@@ -54,7 +54,7 @@ public class DashboardQueries {
 
     public record WebhookRow(WebhookDelivery delivery, String merchantCode) {}
 
-    record StatusTotal(PaymentStatus status, long count, long amount) {}
+    public record StatusTotal(PaymentStatus status, long count, long amount) {}
 
     public record MerchantOption(UUID id, String code, String name) {}
 
@@ -146,7 +146,7 @@ public class DashboardQueries {
                 .list();
     }
 
-    List<StatusTotal> statusTotals(UUID merchantId, Instant since) {
+    public List<StatusTotal> statusTotals(UUID merchantId, Instant since) {
         return jdbc.sql("""
                         select status, count(*) as n, coalesce(sum(amount), 0) as amount
                         from payments
@@ -185,7 +185,7 @@ public class DashboardQueries {
         return new PageView<>(rows, page, size, total, requestUri);
     }
 
-    long webhookCount(UUID merchantId, WebhookDelivery.Status status) {
+    public long webhookCount(UUID merchantId, WebhookDelivery.Status status) {
         return jdbc.sql("""
                         select count(*) from webhook_outbox
                         where status = :status and (cast(:merchantId as uuid) is null or merchant_id = :merchantId)
@@ -204,7 +204,7 @@ public class DashboardQueries {
                 .list();
     }
 
-    long merchantCount() {
+    public long merchantCount() {
         return jdbc.sql("select count(*) from merchants").query(Long.class).single();
     }
 
