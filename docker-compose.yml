@@ -43,5 +43,65 @@ services:
     ports:
       - "8081:8080"
 
+  # Apache Fineract 1.16.1: the accounting source of record. Local only, NOT production settings.
+  # The image is built from the 1.16.1 release (no official image exists): see docs/fineract.md.
+  # Start with: docker compose --profile fineract up -d
+  fineract-db:
+    image: postgres:18.3
+    profiles: ["fineract"]
+    environment:
+      POSTGRES_DB: fineract_tenants
+      POSTGRES_USER: fineract
+      POSTGRES_PASSWORD: fineract
+    ports:
+      - "5434:5432"
+    volumes:
+      - fineract-pgdata:/var/lib/postgresql
+      - ./docker/fineract-db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fineract -d fineract_tenants"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  fineract:
+    image: fineract:1.16.1
+    profiles: ["fineract"]
+    depends_on:
+      fineract-db:
+        condition: service_healthy
+    environment:
+      FINERACT_NODE_ID: "1"
+      FINERACT_SERVER_PORT: "8080"
+      FINERACT_SERVER_SSL_ENABLED: "false"      # plain HTTP locally; production is HTTPS
+      FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME: org.postgresql.Driver
+      FINERACT_HIKARI_JDBC_URL: jdbc:postgresql://fineract-db:5432/fineract_tenants
+      FINERACT_HIKARI_USERNAME: fineract
+      FINERACT_HIKARI_PASSWORD: fineract
+      FINERACT_DEFAULT_TENANTDB_HOSTNAME: fineract-db
+      FINERACT_DEFAULT_TENANTDB_PORT: "5432"
+      FINERACT_DEFAULT_TENANTDB_UID: fineract
+      FINERACT_DEFAULT_TENANTDB_PWD: fineract
+      FINERACT_DEFAULT_TENANTDB_IDENTIFIER: default
+      FINERACT_DEFAULT_TENANTDB_NAME: fineract_default
+      FINERACT_DEFAULT_TENANTDB_TIMEZONE: Africa/Kampala
+      FINERACT_DEFAULT_TENANTDB_DESCRIPTION: Mobile money gateway (local)
+      FINERACT_DEFAULT_MASTER_PASSWORD: fineract
+      # Repeated writes with the same Idempotency-Key header return the first result instead of posting twice.
+      FINERACT_IDEMPOTENCY_KEY_VALIDATION_ENABLED: "true"
+      FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /tmp
+      JAVA_TOOL_OPTIONS: "-Xmx1G -XX:+UseContainerSupport"
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+    ports:
+      - "8090:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/fineract-provider/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
 volumes:
   pgdata:
+  fineract-pgdata:
