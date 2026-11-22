@@ -136,3 +136,5 @@ gateway:
     lockout-duration: ${LOGIN_LOCKOUT_DURATION:15m}
     # Optional: lets Prometheus scrape /actuator/prometheus with "Authorization: Bearer <token>".
     metrics-scrape-token: ${METRICS_SCRAPE_TOKEN:}
+    # Optional: lets the web UI server (mobile-money-ui) call /api/ui/** with "Authorization: Bearer <token>".
+    ui-client-token: ${UI_CLIENT_TOKEN:}

@@ -24,10 +24,11 @@ import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.merchant.ApiKeyService;
 
 /**
- * Five filter chains:
+ * Six filter chains:
  * <ol>
  *   <li>{@code /api/v1/**} - merchant API, stateless, API-key bearer auth</li>
  *   <li>{@code /api/admin/**} - admin API, stateless, HTTP Basic (ADMIN role)</li>
+ *   <li>{@code /api/ui/**} - web UI server (mobile-money-ui), stateless, UI client bearer token</li>
  *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider),
  *       rate limited per client IP</li>
  *   <li>{@code /actuator/**} - health and info public; Prometheus with HTTP Basic (ADMIN) or a scrape token</li>
@@ -80,8 +81,30 @@ public class SecurityConfig {
                 .build();
     }
 
+    /**
+     * Server-to-server API for the web UI. The UI authenticates itself with the UI client token; which user
+     * is signed in is the UI's concern (its own session cookie). Closed when no token is configured.
+     */
     @Bean
     @Order(3)
+    SecurityFilterChain uiApi(HttpSecurity http, GatewayProperties props, JsonMapper json) throws Exception {
+        String uiToken = props.security() == null ? null : props.security().uiClientToken();
+        return http
+                .securityMatcher("/api/ui/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .addFilterBefore(new UiClientTokenFilter(uiToken), BasicAuthenticationFilter.class)
+                .authorizeHttpRequests(a -> a.anyRequest().hasRole(UiClientTokenFilter.ROLE))
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(jsonEntryPoint(json,
+                                "UI client token required. Send 'Authorization: Bearer <UI_CLIENT_TOKEN>'"))
+                        .accessDeniedHandler(jsonAccessDenied(json)))
+                .build();
+    }
+
+    @Bean
+    @Order(4)
     SecurityFilterChain providerCallbacks(HttpSecurity http, RequestRateLimits rateLimits) throws Exception {
         return http
                 .securityMatcher("/callbacks/**")
@@ -94,7 +117,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    @Order(4)
+    @Order(5)
     SecurityFilterChain actuator(HttpSecurity http, GatewayProperties props, JsonMapper json) throws Exception {
         AuthenticationEntryPoint entryPoint = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Basic realm=\"actuator\"");
@@ -126,7 +149,7 @@ public class SecurityConfig {
             + "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
     @Bean
-    @Order(5)
+    @Order(6)
     SecurityFilterChain dashboard(HttpSecurity http) throws Exception {
         RequestMatcher dashboardPages = new OrRequestMatcher(
                 PathPatternRequestMatcher.pathPattern("/"),

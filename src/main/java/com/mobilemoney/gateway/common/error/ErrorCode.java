@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST),
+    INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED),
     INVALID_MSISDN(HttpStatus.BAD_REQUEST),
     UNSUPPORTED_CURRENCY(HttpStatus.BAD_REQUEST),
     AMOUNT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST),

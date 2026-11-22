@@ -19,3 +19,4 @@ gateway:
     lease: 5s
   security:
     metrics-scrape-token: test-scrape-token
+    ui-client-token: test-ui-token

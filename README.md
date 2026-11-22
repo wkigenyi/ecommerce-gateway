@@ -252,6 +252,17 @@ Notes:
 - Dashboard pages send a strict Content-Security-Policy (same-origin scripts and styles only). htmx is
   vendored at `static/js/htmx.min.js` (2.0.4).
 
+## Web UI API (mobile-money-ui)
+
+The new web UI (a separate Next.js app) talks to the gateway from its own server, never from the browser,
+under `/api/ui/**`. Each request carries `Authorization: Bearer $UI_CLIENT_TOKEN`; with no token set the API
+is closed. The UI keeps its own session cookie, so these endpoints are stateless.
+
+- `POST /api/ui/session {"username":"…","password":"…"}` checks a dashboard user's password and returns
+  `{userId, username, role, merchant: {id, code, name, status} | null}`. Unknown users, wrong passwords,
+  disabled and locked accounts all get `401 INVALID_CREDENTIALS`, and failures count towards the login
+  lockout. Users of a suspended merchant can still sign in.
+
 ## Operations
 
 ### Rate limits and login protection
@@ -263,7 +274,7 @@ Notes:
 - **Provider callbacks:** `RATE_LIMIT_CALLBACKS_PER_MINUTE` (300) per client IP, because each callback makes
   the gateway query the provider.
 - **Logins:** after `MAX_FAILED_LOGINS` (5) failures within 15 minutes, a username is locked for
-  `LOGIN_LOCKOUT_DURATION` (15m), on the dashboard and the admin API alike. While it is locked, the correct
+  `LOGIN_LOCKOUT_DURATION` (15m), on the dashboard, the admin API and the web UI alike. While it is locked, the correct
   password is refused as well. Re-enabling the user on the Users page lifts the lock.
 - Limits and lockouts are kept **in memory, per instance**. With N instances behind a load balancer, a
   merchant can get up to N × its limit. Put an edge limit in the load balancer or WAF too.

@@ -36,11 +36,13 @@ public record GatewayProperties(
             @DefaultValue("300") int callbacksPerMinute) {}
 
     public record Security(
-            /* Failed logins (dashboard or admin API) before a username is locked. */
+            /* Failed logins (dashboard, admin API or web UI) before a username is locked. */
             @DefaultValue("5") int maxFailedLogins,
             @DefaultValue("15m") Duration lockoutDuration,
             /* Optional bearer token for Prometheus to scrape /actuator/prometheus without admin credentials. */
-            String metricsScrapeToken) {}
+            String metricsScrapeToken,
+            /* Bearer token the web UI server (mobile-money-ui) sends on /api/ui/**. Unset keeps that API closed. */
+            String uiClientToken) {}
 
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
 
