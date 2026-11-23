@@ -206,6 +206,22 @@ class BillingIntegrationTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString()).at("/items/0/id").asString();
 
         payInvoice(invoice, 500, "MTN_DISBURSEMENT", "X").andExpect(status().isBadRequest());
+        // Values that can't be read are VALIDATION_FAILED too, naming the field and what it accepts.
+        payInvoice(invoice, 500, "CASH", "X")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.channel").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("'CASH' is not one of"),
+                        org.hamcrest.Matchers.containsString("BANK_TRANSFER"))));
+        mvc.perform(get("/api/admin/settlement-batches").param("status", "X").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.startsWith("status: 'X' is not one of")));
+        mvc.perform(post("/api/admin/invoices/{id}/payments", invoice).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value("The request body is not valid JSON"));
         mvc.perform(post("/api/admin/invoices/{id}/payments", invoice).with(admin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":500,\"channel\":\"BANK_TRANSFER\",\"reference\":\"X\",\"paidOn\":\""
