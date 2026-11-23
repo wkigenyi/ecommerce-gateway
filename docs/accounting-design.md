@@ -255,7 +255,7 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 | Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? | Tax adviser |
 | Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). | Legal |
 | Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. | You |
-| Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? **Assumed** (phase G, easy to change): bank and MTN wallet; admins only, with history, and a second admin approves each batch. Please confirm. | You |
+| Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? **Confirmed 2026-11-23** (as built in phase G): bank and MTN wallet; admins only, with history, and a second admin approves each batch. Revisit if requirements change. | You |
 
 ### 8.1 Q3: why payments are booked per day
 
