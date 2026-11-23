@@ -119,8 +119,7 @@ class ReconciliationIntegrationTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalPayments").value(0))
                 .andExpect(jsonPath("$.missingAccountingEntries").isArray())
-                // the old name, until the UI switches
-                .andExpect(jsonPath("$.missingLedgerCredits").isArray());
+                .andExpect(jsonPath("$.missingLedgerCredits").doesNotExist());
 
         // TEST (simulated) payments are never booked: the settlement balance stays 0.
         mvc.perform(get("/api/v1/balance").header("Authorization", merchant.bearer()))
@@ -129,9 +128,9 @@ class ReconciliationIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.balances[0].balance").value(0))
                 .andExpect(jsonPath("$.balances[0].pending").value(0))
                 .andExpect(jsonPath("$.balances[0].asOf").doesNotExist());
+        // The gateway ledger is retired: its endpoint is gone.
         mvc.perform(get("/api/admin/merchants/{id}/ledger", merchant.id()).with(admin()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.entries").isEmpty());
+                .andExpect(status().isNotFound());
     }
 
     // --- helpers ---

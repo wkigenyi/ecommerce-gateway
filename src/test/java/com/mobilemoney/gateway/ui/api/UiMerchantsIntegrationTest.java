@@ -93,9 +93,9 @@ class UiMerchantsIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].role").value("MERCHANT"));
 
-        mvc.perform(as(adminId, get("/api/ui/admin/merchants/{id}/ledger", id)))
+        mvc.perform(as(adminId, get("/api/ui/admin/merchants/{id}/balances", id)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.entries").isArray());
+                .andExpect(jsonPath("$.accounts").isArray());
         mvc.perform(as(adminId, post("/api/ui/admin/merchants/{id}/webhook-secret", id)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.webhookSecret").isNotEmpty());

@@ -74,7 +74,6 @@ class UiOverviewController {
         Instant since = clock.instant().minus(PORTAL_WINDOW);
         return new PortalOverview(m.getName(), m.getAccountMode(), since,
                 totals(queries.statusTotals(m.getId(), since)),
-                balances.settlement(m.getId()).stream().map(AccountBalance::withoutInternals).toList(),
                 balances.forMerchant(m.getId()).stream().map(AccountBalance::withoutInternals).toList(),
                 queries.webhookCount(m.getId(), WebhookDelivery.Status.DEAD));
     }
@@ -93,6 +92,5 @@ class UiOverviewController {
                          long pendingWebhooks, long deadWebhooks, int reconciliationIssues) {}
 
     record PortalOverview(String merchantName, AccountMode accountMode, Instant since, List<StatusTotal> totals,
-                          List<MerchantBalances.AccountBalance> balances,
                           List<MerchantBalances.AccountBalance> accounts, long deadWebhooks) {}
 }

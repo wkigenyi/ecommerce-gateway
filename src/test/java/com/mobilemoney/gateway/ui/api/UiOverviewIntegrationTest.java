@@ -53,7 +53,8 @@ class UiOverviewIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.totals.length()").value(5))
                 // One payment in some status for this merchant, none of the other merchant's two.
                 .andExpect(jsonPath("$.totals[?(@.count > 0)].count").value(1))
-                .andExpect(jsonPath("$.balances").isArray())
+                .andExpect(jsonPath("$.accounts").isArray())
+                .andExpect(jsonPath("$.balances").doesNotExist())
                 .andExpect(jsonPath("$.deadWebhooks").value(0));
         mvc.perform(as(shopUser, get("/api/ui/admin/overview"))).andExpect(status().isForbidden());
     }

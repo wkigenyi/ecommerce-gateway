@@ -40,29 +40,6 @@ public class MerchantStatements {
         this.jdbc = jdbc;
     }
 
-    /** The retired ledger's entry shape (settlement credits), for the UI until it reads statements. */
-    @Deprecated(forRemoval = true)
-    public record LedgerEntry(long id, UUID merchantId, UUID paymentId, String entryType, long amount, String currency,
-                              String description, java.time.Instant createdAt) {}
-
-    /** Settlement payments as the retired {@code /ledger} endpoint listed them, newest first. */
-    @Deprecated(forRemoval = true)
-    @Transactional(readOnly = true)
-    public List<LedgerEntry> ledgerEntries(UUID merchantId, int offset, int limit) {
-        return jdbc.sql("""
-                        select e.id, e.merchant_id, e.payment_id, e.amount, e.currency, e.created_at,
-                               p.merchant_reference
-                        from accounting_entries e join payments p on p.id = e.payment_id
-                        where e.merchant_id = :m and e.product = 'MERCHANT_SETTLEMENT'
-                        order by e.id desc limit :limit offset :offset
-                        """)
-                .param("m", merchantId).param("limit", limit).param("offset", offset)
-                .query((rs, n) -> new LedgerEntry(rs.getLong("id"), rs.getObject("merchant_id", UUID.class),
-                        rs.getObject("payment_id", UUID.class), "CREDIT", rs.getLong("amount"), rs.getString("currency"),
-                        "Payment " + rs.getString("merchant_reference"), rs.getTimestamp("created_at").toInstant()))
-                .list();
-    }
-
     /** {@code product}, {@code from} and {@code to} (value dates, inclusive) are optional. */
     @Transactional(readOnly = true)
     public Statement statement(UUID merchantId, SavingsProduct product, LocalDate from, LocalDate to, int offset,

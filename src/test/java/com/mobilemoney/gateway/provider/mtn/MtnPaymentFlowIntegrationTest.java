@@ -122,11 +122,6 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
         assertThat(balance.at("/balances/0/booked").asLong()).isZero();
         assertThat(balance.at("/balances/0/credits").asLong()).isEqualTo(5000);
         assertThat(balance.at("/balances/0/debits").asLong()).isEqualTo(150);
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .get("/api/admin/merchants/{id}/ledger", m.id()).with(admin()))
-                .andExpect(jsonPath("$.entries.length()").value(1))
-                .andExpect(jsonPath("$.entries[0].paymentId").value(paymentId))
-                .andExpect(jsonPath("$.entries[0].entryType").value("CREDIT"));
 
         // Its fee (3% default) is fixed on the payment and an entry is recorded for its day's booking in Fineract.
         assertThat(payments.findById(UUID.fromString(paymentId)).orElseThrow().getFeeAmount()).isEqualTo(150);

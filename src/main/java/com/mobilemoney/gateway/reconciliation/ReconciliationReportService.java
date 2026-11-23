@@ -1,7 +1,5 @@
 package com.mobilemoney.gateway.reconciliation;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -47,13 +45,6 @@ public class ReconciliationReportService {
     public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
                          List<Issue> lateResults, List<Issue> missingAccountingEntries,
                          List<Issue> successfulWithoutProviderTransactionId, Accounting accounting) {
-        /** Old name of {@link #missingAccountingEntries}, kept until the UI reads the new one (brief 0004). */
-        @Deprecated(forRemoval = true)
-        @JsonProperty("missingLedgerCredits")
-        public List<Issue> missingLedgerCredits() {
-            return missingAccountingEntries;
-        }
-
         public int issueCount() {
             return overduePending.size() + missingAccountingEntries.size()
                     + successfulWithoutProviderTransactionId.size() + accounting.issueCount();

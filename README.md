@@ -209,8 +209,7 @@ Admin:
   - `overduePending`: past the timeout but unresolved, so the job is not keeping up.
   - `lateResults`: expired payments that later got a final result.
   - `missingAccountingEntries`: successful LIVE payments that should be booked (aggregator, or direct with a fee)
-    but have no accounting entry. Also sent as `missingLedgerCredits`, its old name, until the UI reads the new
-    one (brief 0004).
+    but have no accounting entry.
   - `accounting` (with Fineract enabled): `check`, the stored gateway ↔ Fineract check for that day (every
     POSTED booking found in Fineract by its key with the same amount and its totals equal to its payments; every
     open account's Fineract balance equal to what the gateway posted), and, live whatever the day,
@@ -239,8 +238,6 @@ to us).
   `GET .../statement?product=&from=&to=&page=&size=` (one line per payment, with totals), and for admins
   `GET /api/ui/admin/merchants/{id}/fineract-transactions?product=&page=&size=` (the account as Fineract has
   it, read on demand).
-- `GET /api/admin/merchants/{id}/ledger` is deprecated (the `ledger_entries` table is gone): it returns the
-  settlement balance and payments in the old shape until the UI has moved (brief 0004).
 
 ## Billing (direct merchants)
 
@@ -354,7 +351,7 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   reconciliation endpoints, for the UI.
 - `GET /api/ui/admin/overview`: today so far in `DASHBOARD_ZONE` (totals for every status, merchant count,
   queued and dead webhooks, today's reconciliation issues). `GET /api/ui/portal/overview`: the merchant's last
-  7 days (totals, balances, dead webhooks).
+  7 days (totals, `accounts` balances, dead webhooks).
 - Portal only: `GET /api/ui/portal/api-keys`, `POST` (`{"environment": "TEST" | "LIVE"}`, returns
   `{apiKey, key}` with the full key once) and `DELETE /api/ui/portal/api-keys/{id}` (revoke). Always the acting
   user's merchant; another merchant's key is a 404.

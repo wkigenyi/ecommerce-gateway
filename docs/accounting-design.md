@@ -170,7 +170,7 @@ shows one line per day and provider.
 
 V6 turned each existing CREDIT into an entry, booked with its day on the first run. V8 (phase D) copies any
 credit still missing one and drops the table; `LedgerService` is gone. The admin `/ledger` endpoint and the
-report's `missingLedgerCredits` name stay, served from entries, until the UI has moved (brief 0004); they are then removed.
+report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), then removed.
 
 ## 5. Direct merchant billing
 
@@ -295,7 +295,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | B | Merchant client and accounts in Fineract on create and on mode change; backfill. **Done** | Merchant page shows the Fineract account(s) (brief 0002) |
 | C | Fee plans; fee computed at success; day bookings (outbox and worker) for aggregator and direct payments; load test (Q3). **Done** | Fee plan on merchant settings; fee and booking on payment detail (brief 0003) |
 | D | Balances from Fineract (`asOf`) plus what is not booked yet; statements; retire `ledger_entries`. **Done** | Balance cards and statements (brief 0004) |
-| E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**, except removing the deprecated `/ledger` and `missingLedgerCredits`, which waits for the UI to apply brief 0004 | Report sections (brief 0005) |
+| E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**; the deprecated `/ledger` and `missingLedgerCredits` removed once the UI applied brief 0004 | Report sections (brief 0005) |
 | F | Invoices, invoice payments, the "initiation blocked" flag (overdue or over the credit limit). **Done**; reminders are the portal banner only, no email/SMS yet | Invoices list, billing banner in the portal (brief 0006) |
 | G | Payouts and settlement batches (manual recording). **Done** | Payouts screens (brief 0007) |
 
