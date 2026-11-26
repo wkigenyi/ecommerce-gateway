@@ -87,16 +87,26 @@ goes straight to "Pay by card".)
 ## Ecommerce checkout
 
 Same flow: the order comes first (as for mobile money). Then create a session for it with
-`"paymentMethods": ["CARD"]` (or both) and send the customer's browser to the session's `url`. They pay there,
-and the order's Payment section polls the session, as the till does.
+`"paymentMethods": ["CARD"]` (or both) **and a `returnUrl`**, and send the customer's browser to the session's
+`url` in the same tab. They pay there, and come back to you.
 
-**One gap you need to know about: there is no way back to the shop.** After paying, the processor returns the
-customer to the gateway's payer page, which shows "Paid", and there it ends. A session has no `returnUrl`.
-Until it has one, either:
+```ts
+{ amount, currency: MOBILE_MONEY_CURRENCY, merchantReference: reference, description,
+  paymentMethods: ["CARD"], returnUrl: `${shopBaseUrl}/orders/${order.reference}` }
+```
 
-- open the payer page in a **new tab** and keep your order page polling in the original tab (works today), or
-- ask us for a `returnUrl` on checkout sessions: a "Back to the shop" link on the payer page once the session
-  is `PAID` or closed. It's a small gateway and payer-page change. Say so and we'll write it up.
+- **`returnUrl`** (added after this reply was first written, gateway commit with "returnUrl"): the payer page
+  sends the customer there a few seconds after the session is `PAID`, and offers it as a "Back to Inventree
+  Shop" link while they are choosing and after the link has closed. Absolute `http`/`https`; the gateway adds
+  nothing to it, so put the order reference in it yourself.
+- **The return is not proof of payment.** Anyone can open that URL. When the customer lands on it, fetch the
+  session (`GET /api/v1/checkout-sessions?merchantReference=…`) server side and show the order as paid only
+  when the session is `PAID`. If it is still `PENDING` (a notification on its way), show "Confirming your
+  payment…" and poll, as the till does.
+- Keep the session id or reference on the order, so the order page can find the session again if the
+  customer returns later or from another device.
+- Don't set `returnUrl` on till QR sessions: the customer is on their own phone, and there is no shop page
+  for them to go back to.
 
 ## Errors new to you
 
@@ -105,6 +115,7 @@ Until it has one, either:
 | Create session | 422 | `PAYMENT_METHOD_NOT_ENABLED` | You asked for `CARD`, cards are off for the account. `fields.paymentMethods`. Retry with `["MOBILE_MONEY"]` or hide card. |
 | Create session | 422 | `CARD_PAYMENTS_TEST_ONLY` | `CARD` with a LIVE key. Same. |
 | Create session | 400 | `AMOUNT_LIMIT_EXCEEDED` | Now per method: the amount is outside the limits of a method you named. |
+| Create session | 400 | `VALIDATION_FAILED` | `fields.returnUrl`: not an absolute `http`/`https` URL. A bug on your side; check `shopBaseUrl`. |
 
 Your `refusal()` messages all say "mobile money service"; they need a card-neutral wording for these.
 Everything on the payer's side (method not offered, a card payment pending, abandon) is the payer page's job,
@@ -158,5 +169,5 @@ setting for local work. The local gateway has been restarted with all of this. N
 `.env`: `MOBILE_MONEY_URL` and `MOBILE_MONEY_API_KEY` stay as they are.
 
 UI briefs for the gateway's own pages: `0010` (payer page: choosing card, redirect, return, card states),
-`0011` (admin console: enabling cards, card limits, method and card in payment lists), and `0013` (payer
-address and the abandon limit).
+`0011` (admin console: enabling cards, card limits, method and card in payment lists), `0013` (payer
+address and the abandon limit), and `0014` (the payer page's "Back to the shop").

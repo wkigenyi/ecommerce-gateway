@@ -69,6 +69,10 @@ public class CheckoutSession {
     @Column(name = "callback_url", updatable = false)
     private String callbackUrl;
 
+    /** The merchant's page the payer page links back to. */
+    @Column(name = "return_url", updatable = false)
+    private String returnUrl;
+
     /** The methods offered to the payer, fixed at creation: {@link PaymentMethod} names, comma separated. */
     @Column(name = "payment_methods", nullable = false, updatable = false)
     private String paymentMethods;
@@ -106,7 +110,8 @@ public class CheckoutSession {
 
     record NewSession(UUID merchantId, ApiEnvironment environment, long amount, String currency,
                       String merchantReference, String idempotencyKey, String requestHash, String description,
-                      String callbackUrl, Instant expiresAt, List<PaymentMethod> paymentMethods) {}
+                      String callbackUrl, Instant expiresAt, List<PaymentMethod> paymentMethods,
+                      String returnUrl) {}
 
     static CheckoutSession create(NewSession n, Instant now) {
         CheckoutSession s = new CheckoutSession();
@@ -121,6 +126,7 @@ public class CheckoutSession {
         s.requestHash = n.requestHash();
         s.description = n.description();
         s.callbackUrl = n.callbackUrl();
+        s.returnUrl = n.returnUrl();
         s.expiresAt = n.expiresAt();
         s.paymentMethods = n.paymentMethods().stream().map(PaymentMethod::name).collect(Collectors.joining(","));
         s.createdAt = now;
@@ -150,7 +156,6 @@ public class CheckoutSession {
         return p.getStatus() == PaymentStatus.CREATED || p.getStatus() == PaymentStatus.PENDING;
     }
 
-    /** The next attempt's payment reference: the session's reference plus {@code -1}, {@code -2}... */
     /** The reference numbered {@code n}; see {@code CheckoutService#nextPaymentReference} for which n is used. */
     String paymentReference(int n) {
         return merchantReference + "-" + n;
@@ -183,6 +188,7 @@ public class CheckoutSession {
     public String getRequestHash() { return requestHash; }
     public String getDescription() { return description; }
     public String getCallbackUrl() { return callbackUrl; }
+    public String getReturnUrl() { return returnUrl; }
     public Instant getExpiresAt() { return expiresAt; }
 
     /** The methods the payer may choose from, in a fixed order. */

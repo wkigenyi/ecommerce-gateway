@@ -47,6 +47,8 @@ public final class PublicCheckoutDtos {
             int attemptsRemaining,
             /* While a card payment waits for the payer: the card processor's page to send them to. */
             String redirectUrl,
+            /* The shop's page to send the payer back to; absent when the shop gave none. */
+            String returnUrl,
             /* The latest payment (the successful one once PAID); absent before the first attempt. */
             Attempt attempt) {
 
@@ -59,7 +61,7 @@ public final class PublicCheckoutDtos {
                     && p.getMethod() == PaymentMethod.CARD ? p.getRedirectUrl() : null;
             return new CheckoutResponse(payer.merchantName(), s.getAmount(), s.getCurrency(), s.getDescription(),
                     v.status(), s.getEnvironment(), s.getPaymentMethods(), s.getExpiresAt(), v.attemptsRemaining(),
-                    redirectUrl, p == null ? null : Attempt.of(p));
+                    redirectUrl, s.getReturnUrl(), p == null ? null : Attempt.of(p));
         }
     }
 

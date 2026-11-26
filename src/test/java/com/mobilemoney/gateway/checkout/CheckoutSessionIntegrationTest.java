@@ -153,6 +153,48 @@ class CheckoutSessionIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void aReturnUrlIsShownToTheMerchantAndThePayer() throws Exception {
+        String withReturn = """
+                {"amount": 15000, "merchantReference": "SO-RET", "returnUrl": " https://shop.example/orders/SO-RET "}
+                """;
+        JsonNode session = parse(createSession(merchant, "ret-1", withReturn)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.returnUrl").value("https://shop.example/orders/SO-RET"))
+                .andReturn().getResponse().getContentAsString());
+        mvc.perform(get("/api/public/checkout/{token}", tokenOf(session)).with(payer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.returnUrl").value("https://shop.example/orders/SO-RET"));
+
+        // Part of the request: the same key with another return URL is a different request.
+        createSession(merchant, "ret-1", withReturn).andExpect(header().string("Idempotent-Replayed", "true"));
+        createSession(merchant, "ret-1", withReturn.replace("SO-RET \"", "other \""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+
+        // Without one, neither side has the field.
+        JsonNode plain = newSession(merchant, body(15000, "SO-NORET"));
+        assertThat(plain.has("returnUrl")).isFalse();
+        mvc.perform(get("/api/public/checkout/{token}", tokenOf(plain)).with(payer()))
+                .andExpect(jsonPath("$.returnUrl").doesNotExist());
+    }
+
+    @Test
+    void aReturnUrlMustBeAWebPage() throws Exception {
+        String[] refused = {"javascript:alert(1)", "data:text/html,hi", "/orders/1", "ftp://shop.example/x",
+                "https://user:pw@shop.example/", "https://shop.example/" + "x".repeat(1024)};
+        for (int i = 0; i < refused.length; i++) {
+            createSession(merchant, "bad-ret-" + i, """
+                    {"amount": 1000, "merchantReference": "bad-ret-%d", "returnUrl": "%s"}
+                    """.formatted(i, refused[i]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fields.returnUrl").exists());
+        }
+        assertThat(jdbc.queryForObject("select count(*) from checkout_sessions where merchant_id = ?::uuid",
+                Integer.class, merchant.id())).isZero();
+    }
+
+    @Test
     void sessionsAreScopedToMerchantAndEnvironment() throws Exception {
         String id = idOf(newSession(merchant, body(1000, "scoped")));
 

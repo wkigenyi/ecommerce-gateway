@@ -35,7 +35,9 @@ public final class CheckoutSessionDtos {
             /* Sends the webhooks of the session's payments here instead of your merchant webhook URL. */
             @Size(max = 1024) String callbackUrl,
             /* MOBILE_MONEY, CARD or both. Omitted: every method your account can take this amount by. */
-            @Size(min = 1, max = 4) List<@NotNull PaymentMethod> paymentMethods) {}
+            @Size(min = 1, max = 4) List<@NotNull PaymentMethod> paymentMethods,
+            /* Your page to send the customer back to once the session is paid or closed. Absolute http(s). */
+            @Size(max = 1024) String returnUrl) {}
 
     public record CheckoutSessionResponse(
             UUID id,
@@ -49,6 +51,8 @@ public final class CheckoutSessionDtos {
             ApiEnvironment environment,
             /* The methods the payer may choose from. */
             List<PaymentMethod> paymentMethods,
+            /* As sent; absent when none was. */
+            String returnUrl,
             Instant expiresAt,
             /* Payments started so far, and how many more the payer may start. */
             int attempts,
@@ -63,7 +67,7 @@ public final class CheckoutSessionDtos {
             CheckoutSession s = v.session();
             return new CheckoutSessionResponse(s.getId(), v.status(), s.getAmount(), s.getCurrency(),
                     s.getMerchantReference(), s.getDescription(), v.url(), s.getEnvironment(),
-                    s.getPaymentMethods(), s.getExpiresAt(),
+                    s.getPaymentMethods(), s.getReturnUrl(), s.getExpiresAt(),
                     s.getAttempts(), v.attemptsRemaining(), s.getCreatedAt(), s.getPaidAt(), s.getCancelledAt(),
                     v.payment() == null ? null : PaymentResponse.of(v.payment()));
         }

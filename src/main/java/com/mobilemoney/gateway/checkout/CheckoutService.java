@@ -52,9 +52,13 @@ public class CheckoutService {
     private static final GatewayProperties.Checkout DEFAULTS =
             new GatewayProperties.Checkout("http://localhost:3100/pay", Duration.ofMinutes(15), 5);
 
-    /** {@code paymentMethods} null: every method the merchant can take this amount by. */
+    /**
+     * {@code paymentMethods} null: every method the merchant can take this amount by. {@code returnUrl} null:
+     * the payer page offers no way back to the shop.
+     */
     public record CreateCommand(long amount, String currency, String merchantReference, String description,
-                                Integer expiresInSeconds, String callbackUrl, List<PaymentMethod> paymentMethods) {}
+                                Integer expiresInSeconds, String callbackUrl, List<PaymentMethod> paymentMethods,
+                                String returnUrl) {}
 
     /**
      * What the payer chose. {@code method} null means mobile money, which needs {@code msisdn};
@@ -115,15 +119,17 @@ public class CheckoutService {
         String reference = cmd.merchantReference().trim();
         String description = cmd.description() == null ? null : cmd.description().trim();
         String callbackUrl = WebhookUrls.normalize(cmd.callbackUrl());
+        String returnUrl = normalizeReturnUrl(cmd.returnUrl());
         Duration expiry = cmd.expiresInSeconds() == null ? config.defaultExpiry()
                 : Duration.ofSeconds(cmd.expiresInSeconds());
         List<PaymentMethod> asked = cmd.paymentMethods() == null ? null
                 : cmd.paymentMethods().stream().distinct().sorted().toList();
-        // A request that names no methods hashes as it did before sessions had any.
+        // A request without methods or a return URL hashes as it did before sessions had them.
         String requestHash = Hashing.sha256Hex(String.join("|", String.valueOf(cmd.amount()), currency, reference,
                 Objects.toString(description, ""), Objects.toString(callbackUrl, ""),
                 Objects.toString(cmd.expiresInSeconds(), ""))
-                + (asked == null ? "" : "|methods=" + names(asked)));
+                + (asked == null ? "" : "|methods=" + names(asked))
+                + (returnUrl == null ? "" : "|return=" + returnUrl));
 
         // Same order as a payment: replay first, so a retry still answers when new sessions would be refused.
         Optional<CheckoutSession> existing = sessions.findByMerchantIdAndIdempotencyKey(merchant.getId(), key);
@@ -152,7 +158,8 @@ public class CheckoutService {
         try {
             session = tx.execute(s -> sessions.saveAndFlush(CheckoutSession.create(
                     new CheckoutSession.NewSession(merchant.getId(), principal.environment(), cmd.amount(), currency,
-                            reference, key, requestHash, description, callbackUrl, now.plus(expiry), offered), now)));
+                            reference, key, requestHash, description, callbackUrl, now.plus(expiry), offered,
+                            returnUrl), now)));
         } catch (DataIntegrityViolationException race) {
             // A concurrent request with the same key or reference won.
             log.info("Checkout session insert conflicted for merchant {}: {}", merchant.getCode(),
@@ -438,6 +445,18 @@ public class CheckoutService {
 
     private static ApiException linkNotFound() {
         return ApiException.notFound("Payment link");
+    }
+
+    /**
+     * The payer page shows it as a link, so it must be a web page the browser can open: absolute http(s), no
+     * credentials. Anything else (javascript:, data:, a relative path) is refused under the field.
+     */
+    private static String normalizeReturnUrl(String url) {
+        try {
+            return WebhookUrls.normalize(url);
+        } catch (ApiException e) {
+            throw ApiException.invalidField("returnUrl", "must be an absolute http(s) URL");
+        }
     }
 
     private static ApiException duplicateReference(String reference) {

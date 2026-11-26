@@ -42,7 +42,7 @@ class CheckoutSessionController {
                                                    @Valid @RequestBody CreateCheckoutSessionRequest req) {
         var created = checkout.create(merchant, idempotencyKey, new CheckoutService.CreateCommand(
                 req.amount(), req.currency(), req.merchantReference(), req.description(), req.expiresInSeconds(),
-                req.callbackUrl(), req.paymentMethods()));
+                req.callbackUrl(), req.paymentMethods(), req.returnUrl()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(PaymentController.REPLAYED, String.valueOf(created.replayed()))
                 .body(CheckoutSessionResponse.of(created.view()));

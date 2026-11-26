@@ -209,6 +209,7 @@ Headers are the same as for a payment: `Authorization: Bearer <key>` and an `Ide
 | `expiresInSeconds` | integer | no | How long the customer may start attempts: 60 to 86400. Default 900 (15 minutes). |
 | `callbackUrl` | string | no | Send the webhooks of this session's payments here instead of your account's webhook URL. |
 | `paymentMethods` | array | no | The methods to offer the customer: `MOBILE_MONEY`, `CARD` or both. Leave it out to offer every method your account can take this amount by. |
+| `returnUrl` | string | no | Your page to send the customer back to, for an online checkout: an absolute `http`/`https` URL, up to 1024 characters. See below. |
 
 ```bash
 curl https://pay.example.com/api/v1/checkout-sessions \
@@ -244,6 +245,12 @@ Response `201 Created`:
   the session's attempts, so show it only to the customer who is paying. It is not the session `id`.
 - `attempts` is how many payments the session has started; `attemptsRemaining` how many more it will start
   (5 per session by default).
+- `returnUrl` is in the response only when you sent one. With it, the customer's page sends them back to it a
+  few seconds after the session is `PAID`, and offers it as a link ("Back to <your name>") while they are
+  choosing how to pay and once the session has closed. Without it (a till QR code, say) the page just ends.
+  The gateway adds nothing to the URL, so put your own order reference in it
+  (`https://shop.example/orders/SO-0042`). **Arriving there proves nothing**: anyone can open that URL. Check
+  the session (or wait for the webhook) before you show the order as paid.
 - `payment` is the payment that paid the session, otherwise its latest payment, in the usual
   [payment shape](#request-a-payment). It is absent until the customer's first attempt. `paidAt` and
   `cancelledAt` appear once they apply.
@@ -371,7 +378,8 @@ Cards are off until the gateway operator enables them for your account. Then a s
 1. The customer chooses card. The gateway asks the card processor for a payment page and starts a payment.
 2. The customer is sent to **the processor's page**, enters their card there and passes 3-D Secure. The card
    number, expiry date and security code never reach the gateway or you, and you must never ask for them.
-3. The processor sends the customer back to the session's page, which shows the result.
+3. The processor sends the customer back to the session's page, which shows the result, and then, if you gave
+   the session a `returnUrl`, back to you.
 4. The gateway confirms the result with the processor itself. It does not take the customer's return, or even
    the processor's own notification, as proof.
 5. The session turns `PAID`, and you get `payment.succeeded`, exactly as for mobile money. Your till or
