@@ -11,12 +11,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import io.micrometer.core.instrument.MeterRegistry;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -36,7 +39,21 @@ class HardeningIntegrationTest extends IntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    Environment environment;
+
     // --- rate limits ---
+
+    @Test
+    void forwardedAddressesAreBelievedOnlyFromTrustedProxies() {
+        // Tomcat's RemoteIpValve, not Spring's filter, which would take X-Forwarded-For from anyone.
+        assertThat(environment.getProperty("server.forward-headers-strategy")).isEqualTo("native");
+        Pattern trusted = Pattern.compile(environment.getProperty("server.tomcat.remoteip.internal-proxies"));
+        assertThat(List.of("127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.1.20", "::1"))
+                .allMatch(ip -> trusted.matcher(ip).matches());
+        assertThat(List.of("8.8.8.8", "172.32.0.1", "11.1.2.3", "192.169.1.1", "100.64.0.1"))
+                .noneMatch(ip -> trusted.matcher(ip).matches());
+    }
 
     @Test
     void merchantApiIsRateLimitedPerMerchant() throws Exception {

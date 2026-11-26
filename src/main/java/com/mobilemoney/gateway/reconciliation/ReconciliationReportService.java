@@ -107,12 +107,17 @@ public class ReconciliationReportService {
         long total = totals.stream().mapToLong(Totals::count).sum();
 
         // Grace on top of the timeout: one or two job runs may legitimately be in flight.
-        Instant overdueBefore = clock.instant().minus(props.payments().pendingTimeout())
-                .minus(props.reconciliation().interval().multipliedBy(2));
+        Duration grace = props.reconciliation().interval().multipliedBy(2);
+        Instant overdueBefore = clock.instant().minus(props.payments().pendingTimeout()).minus(grace);
+        // Card payments are given longer before they expire.
+        Instant cardOverdueBefore = clock.instant().minus(props.cardSettings().pendingTimeout()).minus(grace);
         List<Issue> overdue = jdbc.sql("select " + ISSUE_COLUMNS + ", p.updated_at as at from payments p "
-                        + "where p.status in ('CREATED', 'PENDING') and p.created_at < :before "
+                        + "where p.status in ('CREATED', 'PENDING') and p.created_at < "
+                        + "case when p.method = 'CARD' then cast(:cardBefore as timestamptz) "
+                        + "else cast(:before as timestamptz) end "
                         + "order by p.created_at limit " + MAX_ISSUES)
                 .param("before", Timestamp.from(overdueBefore))
+                .param("cardBefore", Timestamp.from(cardOverdueBefore))
                 .query(ReconciliationReportService::issue).list();
 
         List<Issue> late = jdbc.sql("select " + ISSUE_COLUMNS + ", e.created_at as at from payment_events e "

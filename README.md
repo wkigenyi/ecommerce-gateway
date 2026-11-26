@@ -22,7 +22,21 @@ Backend changes that need web UI work are handed over as briefs in [docs/ui-hand
 
 The `dev` profile enables the mock provider and creates an admin user `admin` / `admin123`.
 
-- Web UI: run `mobile-money-ui` against this gateway and sign in as `admin` / `admin123`
+- Web UI: run `mobile-money-ui` (`pnpm dev`) against this gateway, open http://localhost:3100 and sign in as
+  `admin` / `admin123`
+
+### Local ports
+
+Fixed so they don't collide with other projects on the same machine (3000 is left free on purpose):
+
+| Port | What |
+|---|---|
+| 3100 | Web UI (`mobile-money-ui` dev server) |
+| 8080 | Gateway |
+| 8081 | Webhook sink |
+| 8090 | Fineract (compose profile `fineract`) |
+| 5433 | Gateway Postgres |
+| 5434 | Fineract Postgres |
 - Health: http://localhost:8080/actuator/health
 - API docs: http://localhost:8080/swagger-ui
 - Webhook sink (echoes requests, see `docker compose logs -f webhook-sink`): http://localhost:8081
@@ -91,6 +105,32 @@ the outcome (after `MOCK_COMPLETION_DELAY`, default 3s):
 | 4 | Initiation times out but payment succeeds, no callback → resolved by a status check |
 | 5 | Insufficient funds → `FAILED` |
 | other | Customer approves → `SUCCESSFUL` |
+
+### Card payments (TEST keys, mock card processor)
+
+A checkout session can offer **card** next to mobile money. The payer is sent to a card processor's hosted page;
+the gateway never accepts, stores or logs a card number, expiry or security code, only the brand and last four
+digits the processor reports. Only a **mock card processor** exists so far (`provider/card/mock`), behind the
+`CardProcessor` adapter interface a real one will implement.
+
+- **TEST keys only.** The books for card money (fee rates per method, the processor settling days later,
+  chargebacks, a payout holdback) are not built, so a card payment cannot be a LIVE one: session creation and
+  `CardPaymentService` refuse it, `Payment.createCard` refuses it, and so does a check constraint on `payments`
+  (`ck_payments_card_test_only`, V13). Card payments get no fee and no accounting entry.
+- **Enable cards for a merchant** (off by default):
+  `PATCH /api/admin/merchants/{id} {"cardsEnabled": true}`. `{"cardMaxAmount": 200000}` sets the merchant's
+  own card limit, separate from `maxAmount` (`0` clears it). The platform's card limits are `CARD_MIN_AMOUNT`
+  and `CARD_MAX_AMOUNT`.
+- **The mock card processor** is on whenever the mock provider is (`MOCK_PROVIDER_ENABLED`). Its stand-in for a
+  hosted payment page is served by the gateway at `PUBLIC_BASE_URL/mock/cards/pay/{id}`: buttons for approve,
+  decline, insufficient funds, failed 3-D Secure and walking away, and no card fields. Each button posts
+  `outcome=…` to the page's address, and so can curl; see "Testing card payments" in
+  [docs/merchant-integration.md](docs/merchant-integration.md). Its notification follows
+  `MOCK_COMPLETION_DELAY` later, through the same handling as `POST /callbacks/cards/mock`, which checks the
+  shared secret in `X-Mock-Card-Secret` (`MOCK_CARD_NOTIFICATION_SECRET`) and then re-reads the payment's
+  status from the processor. To pay from a phone, `PUBLIC_BASE_URL` must be an address the phone can reach.
+- A card payment waits `CARD_PENDING_TIMEOUT` (30m) for the payer before it is `EXPIRED`; mobile money keeps
+  `PAYMENT_PENDING_TIMEOUT`.
 
 ## Webhooks (results pushed to merchants)
 
@@ -368,14 +408,22 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
   carry `RateLimit-Limit` / `RateLimit-Remaining`; refusals are `429 RATE_LIMITED` with `Retry-After`.
 - **Provider callbacks:** `RATE_LIMIT_CALLBACKS_PER_MINUTE` (300) per client IP, because each callback makes
   the gateway query the provider.
+- **Public payer API** (`/api/public/**`, checkout links): `RATE_LIMIT_PUBLIC_PER_MINUTE` (120) per client IP,
+  of which `RATE_LIMIT_PUBLIC_PAY_PER_MINUTE` (10) may start a payment, because each of those sends a PIN
+  prompt to a phone. Giving up a card payment (`/abandon`) counts only against the first. A session also
+  starts at most `CHECKOUT_MAX_ATTEMPTS` (5) payments. The web UI server calls this API for the payer, must
+  pass the payer's address in `X-Forwarded-For`, and must be a trusted proxy (below).
 - **Logins:** after `MAX_FAILED_LOGINS` (5) failures within 15 minutes, a username is locked for
   `LOGIN_LOCKOUT_DURATION` (15m), on the admin API and the web UI alike. While it is locked, the correct
   password is refused as well. Re-enabling the user on the Users page lifts the lock.
 - Limits and lockouts are kept **in memory, per instance**. With N instances behind a load balancer, a
   merchant can get up to N × its limit. Put an edge limit in the load balancer or WAF too.
-- Behind a reverse proxy, client IPs come from `X-Forwarded-For`
-  (`server.forward-headers-strategy=framework`). Only expose the gateway through a proxy that sets this header,
-  otherwise clients can spoof their IP.
+- Client IPs come from `X-Forwarded-For` only when the request arrives from a **trusted proxy**
+  (`TRUSTED_PROXIES`, a regex matched against the connecting IP; default: loopback and the private ranges
+  10/8, 172.16/12 and 192.168/16). From anyone else the header is ignored and the connecting address is used,
+  so clients cannot choose their own IP. Set `TRUSTED_PROXIES` to your reverse proxy and the web UI server,
+  e.g. `10\.0\.0\.5|10\.0\.0\.6`. If clients can reach the gateway from a private range directly, narrow the
+  default, or they can spoof their IP.
 
 ### Metrics
 
@@ -435,3 +483,10 @@ Labels never contain merchant ids, references or phone numbers.
 
 All settings are environment variables; see [.env.example](.env.example). In production you must set
 `ENCRYPTION_KEY` (`openssl rand -base64 32`) and keep it stable: it decrypts stored secrets.
+
+Checkout sessions (`POST /api/v1/checkout-sessions`, see [docs/merchant-integration.md](docs/merchant-integration.md))
+hand merchants a link to the payer page, which the web UI serves. `CHECKOUT_PUBLIC_BASE_URL` is where that page
+lives: a session's link is that plus `/<token>`. The default, `http://localhost:3100/pay`, is the UI's dev
+server; to scan a QR code with a phone it must be an address the phone can reach. The page calls
+`/api/public/checkout/**`, which takes no credentials and is limited per client address
+(`RATE_LIMIT_PUBLIC_PER_MINUTE`, `RATE_LIMIT_PUBLIC_PAY_PER_MINUTE`).

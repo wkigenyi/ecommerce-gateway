@@ -21,7 +21,48 @@ public record GatewayProperties(
         Security security,
         Fineract fineract,
         Billing billing,
-        Settlement settlement) {
+        Settlement settlement,
+        Checkout checkout,
+        Cards cards) {
+
+    /**
+     * Card payments, started from a checkout session and paid on a card processor's hosted page.
+     *
+     * @param pendingTimeout         how long a card payment waits for the payer on the hosted page before it is
+     *                               EXPIRED (mobile money uses {@code payments.pending-timeout})
+     * @param minAmount              per-payment limits in UGX, separate from mobile money's; a merchant's
+     *                               cardMaxAmount can only lower the max
+     * @param returnCheckInterval    while a card payment waits, the payer page's polling makes the gateway ask the
+     *                               processor for its status at most this often
+     * @param mockNotificationSecret the shared secret the mock card processor puts on its notifications
+     */
+    public record Cards(
+            @DefaultValue("30m") Duration pendingTimeout,
+            @DefaultValue("500") long minAmount,
+            @DefaultValue("5000000") long maxAmount,
+            @DefaultValue("10s") Duration returnCheckInterval,
+            @DefaultValue("mock-card-notification-secret") String mockNotificationSecret) {
+
+        static final Cards DEFAULTS = new Cards(Duration.ofMinutes(30), 500, 5_000_000, Duration.ofSeconds(10),
+                "mock-card-notification-secret");
+    }
+
+    /** Card settings, with the defaults when none are configured. */
+    public Cards cardSettings() {
+        return cards != null ? cards : Cards.DEFAULTS;
+    }
+
+    /**
+     * Checkout sessions: payments the payer finishes from a public link.
+     *
+     * @param publicBaseUrl where the payer page is served; a session's link is this plus {@code /<token>}
+     * @param defaultExpiry how long a session takes new attempts when the merchant doesn't say
+     * @param maxAttempts   payments one session may start
+     */
+    public record Checkout(
+            @DefaultValue("http://localhost:3100/pay") String publicBaseUrl,
+            @DefaultValue("15m") Duration defaultExpiry,
+            @DefaultValue("5") int maxAttempts) {}
 
     /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}
@@ -36,7 +77,11 @@ public record GatewayProperties(
                its own limit. */
             @DefaultValue("600") int merchantApiPerMinute,
             /* Provider callbacks per minute per client IP. Each callback triggers a status query to the provider. */
-            @DefaultValue("300") int callbacksPerMinute) {}
+            @DefaultValue("300") int callbacksPerMinute,
+            /* Public payer API (/api/public/**) requests per minute per client IP. The payer page polls it. */
+            @DefaultValue("120") int publicPerMinute,
+            /* Of those, payments started per minute per client IP. Each one sends a PIN prompt to a phone. */
+            @DefaultValue("10") int publicPayPerMinute) {}
 
     public record Security(
             /* Failed logins (admin API or web UI) before a username is locked. */

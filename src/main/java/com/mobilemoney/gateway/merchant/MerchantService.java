@@ -42,9 +42,18 @@ public class MerchantService {
 
     public record CreateCommand(String code, String name, AccountMode accountMode, String webhookUrl, Long maxAmount) {}
 
-    /** Null fields are left unchanged. {@code rateLimitPerMinute} 0 resets to the platform default. */
+    /**
+     * Null fields are left unchanged. {@code rateLimitPerMinute} 0 resets to the platform default;
+     * {@code cardMaxAmount} 0 clears it, like {@code maxAmount}.
+     */
     public record UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
-                                MerchantStatus status, Integer rateLimitPerMinute) {
+                                MerchantStatus status, Integer rateLimitPerMinute, Boolean cardsEnabled,
+                                Long cardMaxAmount) {
+
+        public UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
+                             MerchantStatus status, Integer rateLimitPerMinute) {
+            this(name, accountMode, webhookUrl, maxAmount, status, rateLimitPerMinute, null, null);
+        }
 
         public UpdateCommand(String name, AccountMode accountMode, String webhookUrl, Long maxAmount,
                              MerchantStatus status) {
@@ -110,6 +119,15 @@ public class MerchantService {
                         "rateLimitPerMinute must be between 1 and 100000 (0 resets to the default)");
             }
             m.setRateLimitPerMinute(cmd.rateLimitPerMinute() == 0 ? null : cmd.rateLimitPerMinute());
+        }
+        if (cmd.cardsEnabled() != null) {
+            m.setCardsEnabled(cmd.cardsEnabled());
+        }
+        if (cmd.cardMaxAmount() != null) {
+            if (cmd.cardMaxAmount() < 0) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "cardMaxAmount must be positive (0 clears it)");
+            }
+            m.setCardMaxAmount(cmd.cardMaxAmount() == 0 ? null : cmd.cardMaxAmount());
         }
         m.touch(clock.instant());
         return m;

@@ -12,6 +12,8 @@ gateway:
     mock:
       enabled: true
       completion-delay: 300ms
+  cards:
+    return-check-interval: 1s
   webhooks:
     connect-timeout: 1s
     read-timeout: 2s

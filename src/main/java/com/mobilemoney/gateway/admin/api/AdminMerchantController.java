@@ -84,7 +84,7 @@ class AdminMerchantController {
     MerchantResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateMerchantRequest req) {
         return MerchantResponse.of(merchants.update(id, new MerchantService.UpdateCommand(
                 req.name(), req.accountMode(), req.webhookUrl(), req.maxAmount(), req.status(),
-                req.rateLimitPerMinute())));
+                req.rateLimitPerMinute(), req.cardsEnabled(), req.cardMaxAmount())));
     }
 
     @PostMapping("/{id}/webhook-secret")

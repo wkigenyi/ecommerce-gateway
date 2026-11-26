@@ -11,8 +11,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Provider callbacks are unauthenticated and each one triggers a status query to the provider, so they are
- * limited per client IP. The IP honours {@code X-Forwarded-For} only through Spring's forwarded-header
- * handling ({@code server.forward-headers-strategy}), i.e. when the gateway runs behind a trusted proxy.
+ * limited per client IP. The IP honours {@code X-Forwarded-For} only when the request comes from a trusted proxy
+ * ({@code server.tomcat.remoteip.internal-proxies}); anyone else's header is ignored.
  */
 class CallbackRateLimitFilter extends OncePerRequestFilter {
 

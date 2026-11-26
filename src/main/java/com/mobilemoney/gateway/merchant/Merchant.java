@@ -47,6 +47,14 @@ public class Merchant {
     @Column(name = "rate_limit_per_minute")
     private Integer rateLimitPerMinute;
 
+    /** Whether the merchant's checkout sessions may offer card payments. Off until an admin enables it. */
+    @Column(name = "cards_enabled", nullable = false)
+    private boolean cardsEnabled;
+
+    /** Per-payment limit for card payments, separate from {@link #maxAmount}; null means the platform's. */
+    @Column(name = "card_max_amount")
+    private Long cardMaxAmount;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -90,6 +98,10 @@ public class Merchant {
     public void setMaxAmount(Long maxAmount) { this.maxAmount = maxAmount; }
     public Integer getRateLimitPerMinute() { return rateLimitPerMinute; }
     public void setRateLimitPerMinute(Integer rateLimitPerMinute) { this.rateLimitPerMinute = rateLimitPerMinute; }
+    public boolean isCardsEnabled() { return cardsEnabled; }
+    public void setCardsEnabled(boolean cardsEnabled) { this.cardsEnabled = cardsEnabled; }
+    public Long getCardMaxAmount() { return cardMaxAmount; }
+    public void setCardMaxAmount(Long cardMaxAmount) { this.cardMaxAmount = cardMaxAmount; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public long getVersion() { return version; }

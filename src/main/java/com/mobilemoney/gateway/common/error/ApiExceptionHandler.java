@@ -38,7 +38,11 @@ public class ApiExceptionHandler {
         if (ex.code().status().is5xxServerError()) {
             log.warn("API error {}: {}", ex.code(), ex.getMessage(), ex);
         }
-        return problem(ex.code(), ex.getMessage());
+        ProblemDetail pd = problem(ex.code(), ex.getMessage());
+        if (ex.fields() != null) {
+            pd.setProperty("fields", ex.fields());
+        }
+        return pd;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

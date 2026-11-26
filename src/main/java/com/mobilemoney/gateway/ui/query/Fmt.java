@@ -28,8 +28,14 @@ public class Fmt {
         return zone;
     }
 
-    /** Customer phone numbers are personal data, so the web UI only gets them masked. */
+    /**
+     * Customer phone numbers are personal data, so the web UI only gets them masked. Null (a card payment has no
+     * number) stays null.
+     */
     public String msisdn(String value) {
+        if (value == null) {
+            return null;
+        }
         try {
             return new Msisdn(value).masked();
         } catch (ApiException e) {

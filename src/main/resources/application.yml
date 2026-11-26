@@ -25,7 +25,14 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
-  forward-headers-strategy: framework
+  # X-Forwarded-For is believed only when the request comes from a trusted proxy (Tomcat's RemoteIpValve);
+  # from anyone else it is ignored, so clients cannot pick their own IP for the rate limits. By default the
+  # trusted proxies are loopback and the private ranges. Set TRUSTED_PROXIES (a regex matched against the
+  # proxy's IP) to the reverse proxy in front of the gateway and the payer-page server.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '${TRUSTED_PROXIES:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[0-1])\.\d+\.\d+|127\.\d+\.\d+\.\d+|0:0:0:0:0:0:0:1|::1}'
 
 management:
   endpoints:
@@ -164,6 +171,29 @@ gateway:
     merchant-api-per-minute: ${RATE_LIMIT_MERCHANT_API_PER_MINUTE:600}
     # Provider callbacks per minute per client IP.
     callbacks-per-minute: ${RATE_LIMIT_CALLBACKS_PER_MINUTE:300}
+    # Public payer API (/api/public/**) per minute per client IP: every request, and those that start a payment.
+    public-per-minute: ${RATE_LIMIT_PUBLIC_PER_MINUTE:120}
+    public-pay-per-minute: ${RATE_LIMIT_PUBLIC_PAY_PER_MINUTE:10}
+  checkout:
+    # Where the payer page (mobile-money-ui) is served. A checkout session's link is this plus "/<token>".
+    public-base-url: ${CHECKOUT_PUBLIC_BASE_URL:http://localhost:3100/pay}
+    # How long a session takes new attempts unless the merchant sets expiresInSeconds.
+    default-expiry: ${CHECKOUT_DEFAULT_EXPIRY:15m}
+    # Payments one session may start (each sends a PIN prompt to whatever number was typed).
+    max-attempts: ${CHECKOUT_MAX_ATTEMPTS:5}
+  cards:
+    # Card payments on checkout sessions, paid on a card processor's hosted page. Only the mock card processor
+    # exists so far, and it is switched on with the mock provider (providers.mock.enabled): TEST keys only.
+    # A card payment still waiting for the payer after this is marked EXPIRED.
+    pending-timeout: ${CARD_PENDING_TIMEOUT:30m}
+    # Per-payment limits for cards in UGX, separate from the mobile money ones; a merchant's cardMaxAmount can
+    # only lower the max.
+    min-amount: ${CARD_MIN_AMOUNT:500}
+    max-amount: ${CARD_MAX_AMOUNT:5000000}
+    # While a card payment waits, the payer page's polling has the processor asked for its status at most this often.
+    return-check-interval: ${CARD_RETURN_CHECK_INTERVAL:10s}
+    # The shared secret the mock card processor sends with its notifications (header X-Mock-Card-Secret).
+    mock-notification-secret: ${MOCK_CARD_NOTIFICATION_SECRET:mock-card-notification-secret}
   security:
     max-failed-logins: ${MAX_FAILED_LOGINS:5}
     lockout-duration: ${LOGIN_LOCKOUT_DURATION:15m}

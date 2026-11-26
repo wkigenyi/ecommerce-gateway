@@ -16,6 +16,7 @@ import com.mobilemoney.gateway.common.msisdn.Msisdn;
 import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.provider.ProviderCode;
+import com.mobilemoney.gateway.provider.card.CardDetails;
 
 @Entity
 @Table(name = "payments")
@@ -35,7 +36,11 @@ public class Payment {
     @Column(name = "account_mode", nullable = false, updatable = false)
     private AccountMode accountMode;
 
-    /** The network the number belongs to (MTN / AIRTEL). */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false)
+    private PaymentMethod method;
+
+    /** Mobile money: the network the number belongs to (MTN / AIRTEL). Card: the card processor. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     private ProviderCode provider;
@@ -63,8 +68,23 @@ public class Payment {
     @Column(nullable = false, updatable = false)
     private String currency;
 
-    @Column(nullable = false, updatable = false)
+    /** Null for a card payment. */
+    @Column(updatable = false)
     private String msisdn;
+
+    /**
+     * What the card processor reported about the card, once it has: the brand and the last four digits. Nothing
+     * else about a card is ever held here.
+     */
+    @Column(name = "card_brand")
+    private String cardBrand;
+
+    @Column(name = "card_last4")
+    private String cardLast4;
+
+    /** Card payments: the processor's hosted page the payer is sent to. */
+    @Column(name = "redirect_url")
+    private String redirectUrl;
 
     @Column(name = "merchant_reference", nullable = false, updatable = false)
     private String merchantReference;
@@ -80,6 +100,10 @@ public class Payment {
 
     @Column(name = "callback_url", updatable = false)
     private String callbackUrl;
+
+    /** The checkout session that started this payment; null for payments requested with a phone number. */
+    @Column(name = "checkout_session_id", updatable = false)
+    private UUID checkoutSessionId;
 
     @Column(name = "failure_reason")
     private String failureReason;
@@ -114,7 +138,7 @@ public class Payment {
     public record NewPayment(UUID merchantId, ApiEnvironment environment, AccountMode accountMode,
                              ProviderCode provider, boolean simulated, long amount, String currency, Msisdn msisdn,
                              String merchantReference, String idempotencyKey, String requestHash,
-                             String description, String callbackUrl) {}
+                             String description, String callbackUrl, UUID checkoutSessionId) {}
 
     public static Payment create(NewPayment n, Instant now) {
         Payment p = new Payment();
@@ -122,6 +146,7 @@ public class Payment {
         p.merchantId = n.merchantId();
         p.environment = n.environment();
         p.accountMode = n.accountMode();
+        p.method = PaymentMethod.MOBILE_MONEY;
         p.provider = n.provider();
         p.simulated = n.simulated();
         // Our own unique reference, known before calling the provider (MTN X-Reference-Id / Airtel transaction id).
@@ -135,6 +160,42 @@ public class Payment {
         p.requestHash = n.requestHash();
         p.description = n.description();
         p.callbackUrl = n.callbackUrl();
+        p.checkoutSessionId = n.checkoutSessionId();
+        p.createdAt = now;
+        p.updatedAt = now;
+        return p;
+    }
+
+    /** A card payment: no phone number, and {@code processor} is stored as the payment's provider. */
+    public record NewCardPayment(UUID merchantId, ApiEnvironment environment, AccountMode accountMode,
+                                 ProviderCode processor, boolean simulated, long amount, String currency,
+                                 String merchantReference, String idempotencyKey, String requestHash,
+                                 String description, String callbackUrl, UUID checkoutSessionId) {}
+
+    public static Payment createCard(NewCardPayment n, Instant now) {
+        // The books for card money do not exist yet. V13__card_payments.sql enforces the same in the database.
+        if (n.environment() != ApiEnvironment.TEST) {
+            throw new IllegalStateException("Card payments can only be TEST payments");
+        }
+        Payment p = new Payment();
+        p.id = Ids.newId();
+        p.merchantId = n.merchantId();
+        p.environment = n.environment();
+        p.accountMode = n.accountMode();
+        p.method = PaymentMethod.CARD;
+        p.provider = n.processor();
+        p.simulated = n.simulated();
+        // The reference the processor knows the payment by (Flutterwave's tx_ref, for one).
+        p.providerRef = Ids.newId().toString();
+        p.status = PaymentStatus.CREATED;
+        p.amount = n.amount();
+        p.currency = n.currency();
+        p.merchantReference = n.merchantReference();
+        p.idempotencyKey = n.idempotencyKey();
+        p.requestHash = n.requestHash();
+        p.description = n.description();
+        p.callbackUrl = n.callbackUrl();
+        p.checkoutSessionId = n.checkoutSessionId();
         p.createdAt = now;
         p.updatedAt = now;
         return p;
@@ -169,6 +230,17 @@ public class Payment {
         this.updatedAt = now;
     }
 
+    void recordCard(CardDetails card, Instant now) {
+        this.cardBrand = card.brand();
+        this.cardLast4 = card.last4();
+        this.updatedAt = now;
+    }
+
+    void recordHostedPage(String redirectUrl, Instant now) {
+        this.redirectUrl = redirectUrl;
+        this.updatedAt = now;
+    }
+
     void markChecked(Instant now) {
         this.checkCount++;
         this.lastCheckedAt = now;
@@ -178,12 +250,19 @@ public class Payment {
         return s.length() <= max ? s : s.substring(0, max);
     }
 
-    public Msisdn msisdn() { return new Msisdn(msisdn); }
+    /** Null for a card payment. */
+    public Msisdn msisdn() { return msisdn == null ? null : new Msisdn(msisdn); }
+
+    /** Null until the processor has reported the card, and always for mobile money. */
+    public CardDetails card() {
+        return CardDetails.ofNullable(cardBrand, cardLast4);
+    }
 
     public UUID getId() { return id; }
     public UUID getMerchantId() { return merchantId; }
     public ApiEnvironment getEnvironment() { return environment; }
     public AccountMode getAccountMode() { return accountMode; }
+    public PaymentMethod getMethod() { return method; }
     public ProviderCode getProvider() { return provider; }
     public boolean isSimulated() { return simulated; }
     public String getProviderRef() { return providerRef; }
@@ -193,11 +272,13 @@ public class Payment {
     public long getAmount() { return amount; }
     public String getCurrency() { return currency; }
     public String getMsisdn() { return msisdn; }
+    public String getRedirectUrl() { return redirectUrl; }
     public String getMerchantReference() { return merchantReference; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestHash() { return requestHash; }
     public String getDescription() { return description; }
     public String getCallbackUrl() { return callbackUrl; }
+    public UUID getCheckoutSessionId() { return checkoutSessionId; }
     public String getFailureReason() { return failureReason; }
     public int getCheckCount() { return checkCount; }
     public Instant getLastCheckedAt() { return lastCheckedAt; }

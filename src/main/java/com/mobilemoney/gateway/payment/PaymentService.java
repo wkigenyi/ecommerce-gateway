@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.billing.MerchantBilling;
@@ -32,14 +33,31 @@ import com.mobilemoney.gateway.security.MerchantPrincipal;
 /**
  * Creates payments. Flow: validate, check idempotency, pick adapter and credentials, save as CREATED
  * (committed), call the provider outside any transaction, then record the result.
+ *
+ * <p>{@link #create} does all of it. A caller that must save the payment together with its own rows (a checkout
+ * session) calls {@link #prepare} inside its transaction and {@link #initiate} after it has committed.
  */
 @Service
 public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
+    /** {@code checkoutSessionId} is null for payments requested with a phone number. */
     public record CreateCommand(long amount, String currency, String msisdn, ProviderCode provider,
-                                String merchantReference, String description, String callbackUrl) {}
+                                String merchantReference, String description, String callbackUrl,
+                                UUID checkoutSessionId) {
+
+        public CreateCommand(long amount, String currency, String msisdn, ProviderCode provider,
+                             String merchantReference, String description, String callbackUrl) {
+            this(amount, currency, msisdn, provider, merchantReference, description, callbackUrl, null);
+        }
+    }
+
+    /**
+     * A payment saved as CREATED and not yet sent to the provider, or (when {@code replayed}) the earlier payment
+     * with the same Idempotency-Key, which must not be sent again.
+     */
+    public record Prepared(Payment payment, boolean replayed, ProviderSelector.Selection selection) {}
 
     /** {@code replayed} is true when an earlier request with the same Idempotency-Key is returned. */
     public record Created(Payment payment, boolean replayed) {}
@@ -74,6 +92,16 @@ public class PaymentService {
     }
 
     public Created create(MerchantPrincipal principal, String idempotencyKey, CreateCommand cmd) {
+        Prepared prepared = prepare(principal, idempotencyKey, cmd);
+        return prepared.replayed() ? new Created(prepared.payment(), true)
+                : new Created(initiate(prepared), false);
+    }
+
+    /**
+     * Steps 1 to 3: validates and saves the payment as CREATED. Joins the caller's transaction when there is
+     * one; the provider must only be called ({@link #initiate}) once that has committed.
+     */
+    public Prepared prepare(MerchantPrincipal principal, String idempotencyKey, CreateCommand cmd) {
         String key = validateIdempotencyKey(idempotencyKey);
         Merchant merchant = merchants.get(principal.merchantId());
         Msisdn msisdn = Msisdn.parse(cmd.msisdn());
@@ -88,7 +116,7 @@ public class PaymentService {
         // 1. Idempotent replay.
         Optional<Payment> existing = payments.findByMerchantIdAndIdempotencyKey(merchant.getId(), key);
         if (existing.isPresent()) {
-            return replay(existing.get(), requestHash);
+            return replayed(existing.get(), requestHash);
         }
 
         // 1b. A merchant behind on its bills cannot start LIVE payments (replays above still answer).
@@ -105,24 +133,25 @@ public class PaymentService {
         if (sameReference.isPresent()) {
             // A concurrent retry may have committed between the idempotency lookup and now.
             if (sameReference.get().getIdempotencyKey().equals(key)) {
-                return replay(sameReference.get(), requestHash);
+                return replayed(sameReference.get(), requestHash);
             }
-            throw new ApiException(ErrorCode.DUPLICATE_REFERENCE,
-                    "A payment with merchantReference '" + reference + "' already exists");
+            throw duplicateReference(reference);
         }
         ProviderCode network = router.route(msisdn, cmd.provider());
         // The merchant's mode at request time decides credentials; it is snapshotted on the payment.
         var selection = selector.select(merchant.getId(), merchant.getAccountMode(), principal.environment(), network);
 
         // 3. Persist as CREATED before calling the provider, so we never lose track of a request we sent.
+        // Inside a caller's transaction a failed insert has already doomed it, so it cannot look for the winner.
+        boolean joined = TransactionSynchronizationManager.isActualTransactionActive();
         Payment payment;
         try {
             payment = tx.execute(s -> {
                 // Flush now: the audit event below is inserted via JDBC and references this row.
                 Payment p = payments.saveAndFlush(Payment.create(new Payment.NewPayment(merchant.getId(),
                         principal.environment(), merchant.getAccountMode(), network, selection.simulated(),
-                        cmd.amount(), currency, msisdn, reference, key, requestHash, description, callbackUrl),
-                        clock.instant()));
+                        cmd.amount(), currency, msisdn, reference, key, requestHash, description, callbackUrl,
+                        cmd.checkoutSessionId()), clock.instant()));
                 events.stateChange(p.getId(), null, PaymentStatus.CREATED,
                         Map.of("network", network.name(), "simulated", selection.simulated()));
                 return p;
@@ -131,17 +160,31 @@ public class PaymentService {
             // A concurrent request with the same key or reference won.
             log.info("Payment insert conflicted for merchant {}: {}", merchant.getCode(),
                     race.getMostSpecificCause().getMessage());
+            if (joined) {
+                throw duplicateReference(reference);
+            }
             return payments.findByMerchantIdAndIdempotencyKey(merchant.getId(), key)
-                    .map(p -> replay(p, requestHash))
-                    .orElseThrow(() -> new ApiException(ErrorCode.DUPLICATE_REFERENCE,
-                            "A payment with merchantReference '" + reference + "' already exists"));
+                    .map(p -> replayed(p, requestHash))
+                    .orElseThrow(() -> duplicateReference(reference));
         }
+        return new Prepared(payment, false, selection);
+    }
 
-        metrics.paymentCreated(network, principal.environment(), selection.simulated());
-
-        // 4. Call the provider (no transaction held, no automatic retry).
+    /**
+     * Step 4: sends a prepared payment to the provider (no transaction held, no automatic retry) and records the
+     * result. Returns the payment as stored afterwards.
+     */
+    public Payment initiate(Prepared prepared) {
+        if (prepared.replayed()) {
+            return prepared.payment();
+        }
+        Payment payment = prepared.payment();
+        ProviderSelector.Selection selection = prepared.selection();
+        ProviderCode network = payment.getProvider();
+        // Counted here, not in prepare: by now the payment's row has committed.
+        metrics.paymentCreated(network, payment.getEnvironment(), selection.simulated());
         ProviderRequest request = new ProviderRequest(payment.getId(), payment.getProviderRef(), network,
-                payment.getAmount(), payment.getCurrency(), msisdn, description,
+                payment.getAmount(), payment.getCurrency(), payment.msisdn(), payment.getDescription(),
                 selection.simulated() ? null : callbackUrlFor(network));
         Payment result;
         try {
@@ -159,7 +202,7 @@ public class PaymentService {
             recordCall(payment.getId(), "error", null, e.getClass().getSimpleName());
             result = status.applyInitiationUncertain(payment.getId(), e.getClass().getSimpleName());
         }
-        return new Created(result, false);
+        return result;
     }
 
     public Payment get(MerchantPrincipal principal, UUID id) {
@@ -173,15 +216,21 @@ public class PaymentService {
                 .orElseThrow(() -> ApiException.notFound("Payment"));
     }
 
-    private Created replay(Payment p, String requestHash) {
+    static ApiException duplicateReference(String reference) {
+        return new ApiException(ErrorCode.DUPLICATE_REFERENCE,
+                "A payment with merchantReference '" + reference + "' already exists");
+    }
+
+    private Prepared replayed(Payment p, String requestHash) {
         if (!p.getRequestHash().equals(requestHash)) {
             throw new ApiException(ErrorCode.IDEMPOTENCY_CONFLICT,
                     "Idempotency-Key was already used with a different request");
         }
-        return new Created(p, true);
+        return new Prepared(p, true, null);
     }
 
-    private void validateAmountAndCurrency(long amount, String currency, Merchant merchant) {
+    /** The currency and amount limits a payment for this merchant must meet. */
+    public void validateAmountAndCurrency(long amount, String currency, Merchant merchant) {
         if (!props.payments().currency().equals(currency)) {
             throw new ApiException(ErrorCode.UNSUPPORTED_CURRENCY,
                     "Only " + props.payments().currency() + " is supported");
@@ -197,7 +246,7 @@ public class PaymentService {
         }
     }
 
-    private static String validateIdempotencyKey(String key) {
+    public static String validateIdempotencyKey(String key) {
         if (key == null || key.isBlank() || key.length() > 128) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Idempotency-Key header must be 1-128 characters");
         }

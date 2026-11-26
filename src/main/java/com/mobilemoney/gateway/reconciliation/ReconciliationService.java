@@ -27,7 +27,8 @@ import com.mobilemoney.gateway.payment.PaymentStatusService;
  * Resolves payments that callbacks didn't: lost callbacks, uncertain initiations, providers that never call back.
  *
  * <p>Each run picks unresolved payments that are due and, for each, re-queries the provider; payments still
- * without a final result after {@code payments.pending-timeout} are marked EXPIRED. Re-checks back off
+ * without a final result after {@code payments.pending-timeout} ({@code cards.pending-timeout} for a card
+ * payment, whose payer is filling in a page rather than answering a prompt) are marked EXPIRED. Re-checks back off
  * exponentially from {@code payments.recheck-after} up to {@code reconciliation.max-check-interval}. EXPIRED
  * payments keep being re-checked for {@code reconciliation.late-result-window}, so a customer who paid late is
  * still recorded (and the merchant notified) as paid.
@@ -106,7 +107,7 @@ public class ReconciliationService {
                 return Outcome.RESOLVED;
             }
             if (s != PaymentStatus.EXPIRED
-                    && after.getCreatedAt().plus(props.payments().pendingTimeout()).isBefore(clock.instant())) {
+                    && after.getCreatedAt().plus(status.pendingTimeout(after.getMethod())).isBefore(clock.instant())) {
                 return status.expire(id).getStatus() == PaymentStatus.EXPIRED ? Outcome.EXPIRED : Outcome.UNCHANGED;
             }
             return Outcome.UNCHANGED;
@@ -132,6 +133,7 @@ public class ReconciliationService {
         var rec = props.reconciliation();
         Instant settled = now.minus(props.payments().recheckAfter());
         Instant expireBefore = now.minus(props.payments().pendingTimeout());
+        Instant cardExpireBefore = now.minus(props.cardSettings().pendingTimeout());
         Instant lateCutoff = now.minus(rec.lateResultWindow());
         return jdbc.sql("""
                         select id from payments
@@ -142,7 +144,9 @@ public class ReconciliationService {
                             coalesce(last_checked_at, created_at)
                               + make_interval(secs => least(:baseSecs * power(2, least(check_count, 20)), :maxSecs))
                               <= :now
-                            or (status in ('CREATED', 'PENDING') and created_at <= :expireBefore)
+                            or (status in ('CREATED', 'PENDING') and created_at <=
+                                  case when method = 'CARD' then cast(:cardExpireBefore as timestamptz)
+                                       else cast(:expireBefore as timestamptz) end)
                           )
                         order by coalesce(last_checked_at, created_at)
                         limit :limit
@@ -153,6 +157,7 @@ public class ReconciliationService {
                 .param("maxSecs", (double) rec.maxCheckInterval().toSeconds())
                 .param("now", Timestamp.from(now))
                 .param("expireBefore", Timestamp.from(expireBefore))
+                .param("cardExpireBefore", Timestamp.from(cardExpireBefore))
                 .param("limit", rec.batchSize())
                 .query(UUID.class)
                 .list();

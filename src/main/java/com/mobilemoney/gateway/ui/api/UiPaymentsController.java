@@ -14,8 +14,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mobilemoney.gateway.common.web.PageResponse;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
+import com.mobilemoney.gateway.api.v1.PaymentDtos.CardView;
+import com.mobilemoney.gateway.payment.PaymentMethod;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.provider.ProviderCode;
+import com.mobilemoney.gateway.provider.card.CardDetails;
 import com.mobilemoney.gateway.user.AppUserDetails;
 import com.mobilemoney.gateway.ui.query.UiQueries;
 import com.mobilemoney.gateway.ui.query.UiQueries.PaymentFilter;
@@ -89,15 +92,23 @@ class UiPaymentsController {
     }
 
     private PaymentItem item(PaymentRow p) {
-        return new PaymentItem(p.id(), p.merchantId(), p.merchantCode(), p.merchantReference(), p.provider(),
-                p.simulated(), p.environment(), p.status(), p.amount(), p.currency(), fmt.msisdn(p.msisdn()),
+        CardDetails card = CardDetails.ofNullable(p.cardBrand(), p.cardLast4());
+        return new PaymentItem(p.id(), p.merchantId(), p.merchantCode(), p.merchantReference(), p.method(),
+                p.provider(), p.simulated(), p.environment(), p.status(), p.amount(), p.currency(),
+                fmt.msisdn(p.msisdn()), card == null ? null : new CardView(card.brand(), card.last4()),
                 p.createdAt(), p.completedAt());
     }
 
-    /** A payment list row. {@code msisdn} is always masked; search with the full number. */
+    /**
+     * A payment list row. {@code method} is MOBILE_MONEY or CARD. {@code msisdn} is always masked (search with
+     * the full number) and null for a card payment; {@code card} is the brand and last four digits of a card
+     * payment once the processor has reported them, else null. For a card payment {@code provider} is the card
+     * processor.
+     */
     record PaymentItem(UUID id, UUID merchantId, String merchantCode, String merchantReference,
-                       ProviderCode provider, boolean simulated, ApiEnvironment environment, PaymentStatus status,
-                       long amount, String currency, String msisdn, Instant createdAt, Instant completedAt) {}
+                       PaymentMethod method, ProviderCode provider, boolean simulated, ApiEnvironment environment,
+                       PaymentStatus status, long amount, String currency, String msisdn, CardView card,
+                       Instant createdAt, Instant completedAt) {}
 
     record MerchantOptionItem(UUID id, String code, String name) {}
 }

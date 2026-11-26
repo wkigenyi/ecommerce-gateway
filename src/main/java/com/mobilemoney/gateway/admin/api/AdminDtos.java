@@ -38,16 +38,24 @@ public final class AdminDtos {
             @PositiveOrZero Long maxAmount,
             MerchantStatus status,
             /* Requests per minute; 0 resets to the platform default. */
-            @PositiveOrZero Integer rateLimitPerMinute) {}
+            @PositiveOrZero Integer rateLimitPerMinute,
+            /* Whether the merchant's checkout sessions may offer card payments. */
+            Boolean cardsEnabled,
+            /* Per-payment limit for card payments (UGX), separate from maxAmount; 0 clears it. */
+            @PositiveOrZero Long cardMaxAmount) {}
 
-    /** {@code rateLimitPerMinute} is null when the merchant uses the platform default. */
+    /**
+     * {@code rateLimitPerMinute} is null when the merchant uses the platform default, {@code cardMaxAmount} when
+     * card payments have the platform's limit.
+     */
     public record MerchantResponse(UUID id, String code, String name, MerchantStatus status, AccountMode accountMode,
-                                   String webhookUrl, Long maxAmount, Integer rateLimitPerMinute, Instant createdAt,
+                                   String webhookUrl, Long maxAmount, Integer rateLimitPerMinute,
+                                   boolean cardsEnabled, Long cardMaxAmount, Instant createdAt,
                                    Instant updatedAt) {
         static MerchantResponse of(Merchant m) {
             return new MerchantResponse(m.getId(), m.getCode(), m.getName(), m.getStatus(), m.getAccountMode(),
-                    m.getWebhookUrl(), m.getMaxAmount(), m.getRateLimitPerMinute(), m.getCreatedAt(),
-                    m.getUpdatedAt());
+                    m.getWebhookUrl(), m.getMaxAmount(), m.getRateLimitPerMinute(), m.isCardsEnabled(),
+                    m.getCardMaxAmount(), m.getCreatedAt(), m.getUpdatedAt());
         }
     }
 

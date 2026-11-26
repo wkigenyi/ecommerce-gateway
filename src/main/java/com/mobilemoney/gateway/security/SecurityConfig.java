@@ -20,15 +20,18 @@ import com.mobilemoney.gateway.merchant.ApiKeyService;
 import com.mobilemoney.gateway.user.UserService;
 
 /**
- * Six filter chains:
+ * Seven filter chains:
  * <ol>
  *   <li>{@code /api/v1/**} - merchant API, stateless, API-key bearer auth</li>
  *   <li>{@code /api/admin/**} - admin API, stateless, HTTP Basic (ADMIN role)</li>
  *   <li>{@code /api/ui/**} - web UI server (mobile-money-ui), stateless, UI client bearer token</li>
- *   <li>{@code /callbacks/**} - provider callbacks, unauthenticated (verified by re-querying the provider),
+ *   <li>{@code /callbacks/**} - provider and card processor callbacks, unauthenticated (verified by re-querying),
  *       rate limited per client IP</li>
+ *   <li>{@code /api/public/**} - public payer API (checkout sessions), unauthenticated: the unguessable token
+ *       in the path is the credential. Rate limited per client IP</li>
  *   <li>{@code /actuator/**} - health and info public; Prometheus with HTTP Basic (ADMIN) or a scrape token</li>
- *   <li>everything else - OpenAPI docs public, all other paths refused</li>
+ *   <li>everything else - OpenAPI docs public (and the mock card processor's page, where the simulators are
+ *       enabled), all other paths refused</li>
  * </ol>
  */
 @Configuration(proxyBeanMethods = false)
@@ -120,8 +123,25 @@ public class SecurityConfig {
                 .build();
     }
 
+    /**
+     * What a payer's browser (through the payer page) may do with a checkout link. No credentials; limited per
+     * client IP, separately from every merchant's allowance.
+     */
     @Bean
     @Order(5)
+    SecurityFilterChain publicApi(HttpSecurity http, RequestRateLimits rateLimits) throws Exception {
+        return http
+                .securityMatcher("/api/public/**")
+                .csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(r -> r.disable())
+                .addFilterBefore(new PublicRateLimitFilter(rateLimits), BasicAuthenticationFilter.class)
+                .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(6)
     SecurityFilterChain actuator(HttpSecurity http, GatewayProperties props, JsonMapper json) throws Exception {
         AuthenticationEntryPoint entryPoint = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Basic realm=\"actuator\"");
@@ -150,7 +170,7 @@ public class SecurityConfig {
      * There are no server-rendered pages, so no sessions, form login or CSRF.
      */
     @Bean
-    @Order(6)
+    @Order(7)
     SecurityFilterChain fallback(HttpSecurity http, JsonMapper json) throws Exception {
         return http
                 .csrf(c -> c.disable())
@@ -158,6 +178,9 @@ public class SecurityConfig {
                 .requestCache(r -> r.disable())
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/error").permitAll()
+                        // The mock card processor's stand-in for a hosted payment page. Only there (it answers
+                        // at all) when the simulators are enabled.
+                        .requestMatchers("/mock/cards/**").permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(jsonEntryPoint(json, "Not an API path"))

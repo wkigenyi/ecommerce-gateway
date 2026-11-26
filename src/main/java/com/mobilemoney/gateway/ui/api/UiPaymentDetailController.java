@@ -21,6 +21,8 @@ import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.payment.Payment;
+import com.mobilemoney.gateway.api.v1.PaymentDtos.CardView;
+import com.mobilemoney.gateway.payment.PaymentMethod;
 import com.mobilemoney.gateway.payment.PaymentRepository;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.payment.PaymentStatusService;
@@ -102,9 +104,10 @@ class UiPaymentDetailController {
                 .map(w -> DeliveryItem.of(w.delivery()))
                 .toList();
         return new PaymentDetail(p.getId(), m.getId(), m.getCode(), m.getName(), p.getMerchantReference(),
-                p.getProvider(), p.isSimulated(), p.getEnvironment(), admin ? p.getAccountMode() : null,
+                p.getMethod(), p.getProvider(), p.isSimulated(), p.getEnvironment(),
+                admin ? p.getAccountMode() : null,
                 p.getStatus(), p.getStatus().isTerminal(), p.getAmount(), p.getCurrency(), p.getFeeAmount(),
-                p.getVatAmount(), netAmount(p), fmt.msisdn(p.getMsisdn()),
+                p.getVatAmount(), netAmount(p), fmt.msisdn(p.getMsisdn()), CardView.of(p),
                 p.getDescription(), p.getFailureReason(),
                 admin ? p.getCallbackUrl() : null, admin ? p.getIdempotencyKey() : null,
                 admin ? p.getProviderRef() : null, p.getProviderTransactionId(),
@@ -121,12 +124,15 @@ class UiPaymentDetailController {
      * before that, and for payments made before fees existed). {@code netAmount}: what an AGGREGATOR merchant is
      * owed for the payment (amount less fee and VAT); null for DIRECT payments, whose money the merchant already has,
      * and while there is no fee.
+     * {@code method} is MOBILE_MONEY or CARD. A card payment has no {@code msisdn}; its {@code card} is the brand
+     * and last four digits once the processor has reported them, its {@code provider} is the card processor, and
+     * it has no fee, net amount or accounting (card money is not booked yet).
      */
     record PaymentDetail(UUID id, UUID merchantId, String merchantCode, String merchantName,
-                         String merchantReference, ProviderCode provider, boolean simulated,
+                         String merchantReference, PaymentMethod method, ProviderCode provider, boolean simulated,
                          ApiEnvironment environment, AccountMode accountMode, PaymentStatus status, boolean terminal,
                          long amount, String currency, Long feeAmount, Long vatAmount, Long netAmount, String msisdn,
-                         String description, String failureReason,
+                         CardView card, String description, String failureReason,
                          String callbackUrl, String idempotencyKey, String providerRef, String providerTransactionId,
                          String providerStatus, Integer checkCount, Instant lastCheckedAt, Instant createdAt,
                          Instant completedAt, List<EventItem> events, List<DeliveryItem> deliveries,

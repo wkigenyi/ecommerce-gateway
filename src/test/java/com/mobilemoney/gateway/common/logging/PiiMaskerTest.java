@@ -37,6 +37,35 @@ class PiiMaskerTest {
     }
 
     @Test
+    void masksCardNumbersAndCardSecurityCodes() {
+        assertThat(PiiMasker.mask("card 4111111111111111 declined")).isEqualTo("card ************1111 declined");
+        assertThat(PiiMasker.mask("card 5555 5555 5555 4444.")).isEqualTo("card ************4444.");
+        assertThat(PiiMasker.mask("pan=4242-4242-4242-4242&x=1")).isEqualTo("pan=************4242&x=1");
+        assertThat(PiiMasker.mask("{\"number\":\"378282246310005\"}")).isEqualTo("{\"number\":\"************0005\"}");
+        assertThat(PiiMasker.mask("{\"cvv\":\"123\",\"card_number\":\"x\"}"))
+                .isEqualTo("{\"cvv\":\"***\",\"card_number\":\"***\"}");
+        assertThat(PiiMasker.mask("cvc=987&verif-hash=abcdef")).isEqualTo("cvc=***&verif-hash=***");
+    }
+
+    @Test
+    void leavesLongNumbersThatAreNotCardNumbersAlone() {
+        // Fails the Luhn check.
+        assertThat(PiiMasker.mask("ref 4111111111111112")).isEqualTo("ref 4111111111111112");
+        // Epoch milliseconds, ids and references are not card numbers.
+        assertThat(PiiMasker.mask("at 1795260854000 took 12")).isEqualTo("at 1795260854000 took 12");
+        assertThat(PiiMasker.mask("id 01a207e5-27b6-7a30-942a-bc0ef63af8fe"))
+                .isEqualTo("id 01a207e5-27b6-7a30-942a-bc0ef63af8fe");
+        assertThat(PiiMasker.mask("SO-4111111111111111")).isEqualTo("SO-4111111111111111");
+        // Passes Luhn, but no card scheme issues numbers like these: a provider's transaction ids.
+        assertThat(PiiMasker.mask("txn 5000000000005")).isEqualTo("txn 5000000000005");
+        assertThat(PiiMasker.mask("txn 2000000000000006")).isEqualTo("txn 2000000000000006");
+        // A Visa prefix at a length Visa doesn't issue.
+        assertThat(PiiMasker.mask("txn 41111111111114")).isEqualTo("txn 41111111111114");
+        // The brand and last four digits the gateway does keep.
+        assertThat(PiiMasker.mask("VISA 4242")).isEqualTo("VISA 4242");
+    }
+
+    @Test
     void nullAndEmptyPassThrough() {
         assertThat(PiiMasker.mask(null)).isNull();
         assertThat(PiiMasker.mask("")).isEmpty();

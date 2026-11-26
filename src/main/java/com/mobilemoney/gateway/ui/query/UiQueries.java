@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.msisdn.Msisdn;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
+import com.mobilemoney.gateway.payment.PaymentMethod;
 import com.mobilemoney.gateway.payment.PaymentStatus;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
@@ -40,9 +41,11 @@ public class UiQueries {
         }
     }
 
+    /** {@code msisdn} is null for a card payment; {@code cardBrand} and {@code cardLast4} are for one. */
     public record PaymentRow(UUID id, UUID merchantId, String merchantCode, String merchantReference,
-                      ProviderCode provider, boolean simulated, ApiEnvironment environment, PaymentStatus status,
-                      long amount, String currency, String msisdn, Instant createdAt, Instant completedAt) {}
+                      PaymentMethod method, ProviderCode provider, boolean simulated, ApiEnvironment environment,
+                      PaymentStatus status, long amount, String currency, String msisdn, String cardBrand,
+                      String cardLast4, Instant createdAt, Instant completedAt) {}
 
     public record EventRow(long id, String type, String fromStatus, String toStatus, String detail, Instant createdAt) {
         public boolean stateChange() {
@@ -104,9 +107,9 @@ public class UiQueries {
         params.put("limit", size);
         params.put("offset", page * size);
         List<PaymentRow> rows = jdbc.sql("""
-                        select p.id, p.merchant_id, m.code as merchant_code, p.merchant_reference, p.provider,
-                               p.simulated, p.environment, p.status, p.amount, p.currency, p.msisdn,
-                               p.created_at, p.completed_at
+                        select p.id, p.merchant_id, m.code as merchant_code, p.merchant_reference, p.method,
+                               p.provider, p.simulated, p.environment, p.status, p.amount, p.currency, p.msisdn,
+                               p.card_brand, p.card_last4, p.created_at, p.completed_at
                         from payments p join merchants m on m.id = p.merchant_id
                         """ + whereSql + " order by p.created_at desc limit :limit offset :offset")
                 .params(params)
@@ -211,10 +214,11 @@ public class UiQueries {
     private static PaymentRow paymentRow(ResultSet rs, int i) throws SQLException {
         return new PaymentRow(rs.getObject("id", UUID.class), rs.getObject("merchant_id", UUID.class),
                 rs.getString("merchant_code"), rs.getString("merchant_reference"),
+                PaymentMethod.valueOf(rs.getString("method")),
                 ProviderCode.valueOf(rs.getString("provider")), rs.getBoolean("simulated"),
                 ApiEnvironment.valueOf(rs.getString("environment")), PaymentStatus.valueOf(rs.getString("status")),
-                rs.getLong("amount"), rs.getString("currency"), rs.getString("msisdn"), instant(rs, "created_at"),
-                instant(rs, "completed_at"));
+                rs.getLong("amount"), rs.getString("currency"), rs.getString("msisdn"), rs.getString("card_brand"),
+                rs.getString("card_last4"), instant(rs, "created_at"), instant(rs, "completed_at"));
     }
 
     private static WebhookDelivery delivery(ResultSet rs) throws SQLException {
