@@ -49,9 +49,6 @@ public class CheckoutService {
     /** How many taken attempt numbers one attempt will step past before giving up. */
     private static final int MAX_SKIPPED_REFERENCES = 20;
 
-    private static final GatewayProperties.Checkout DEFAULTS =
-            new GatewayProperties.Checkout("http://localhost:3100/pay", Duration.ofMinutes(15), 5);
-
     /**
      * {@code paymentMethods} null: every method the merchant can take this amount by. {@code returnUrl} null:
      * the payer page offers no way back to the shop.
@@ -106,7 +103,9 @@ public class CheckoutService {
         this.billing = billing;
         this.tx = tx;
         this.props = props;
-        this.config = props.checkout() != null ? props.checkout() : DEFAULTS;
+        // Defaults live in application.yml (gateway.checkout); there is no second copy here.
+        this.config = Objects.requireNonNull(props.checkout(), "gateway.checkout is not configured");
+        Objects.requireNonNull(config.publicBaseUrl(), "gateway.checkout.public-base-url is not configured");
         this.clock = clock;
     }
 

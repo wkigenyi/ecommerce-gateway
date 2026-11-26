@@ -55,12 +55,13 @@ public record GatewayProperties(
     /**
      * Checkout sessions: payments the payer finishes from a public link.
      *
-     * @param publicBaseUrl where the payer page is served; a session's link is this plus {@code /<token>}
+     * @param publicBaseUrl where the payer page is served; a session's link is this plus {@code /<token>}. Its
+     *                      only default is in application.yml ({@code CHECKOUT_PUBLIC_BASE_URL})
      * @param defaultExpiry how long a session takes new attempts when the merchant doesn't say
      * @param maxAttempts   payments one session may start
      */
     public record Checkout(
-            @DefaultValue("http://localhost:3100/pay") String publicBaseUrl,
+            String publicBaseUrl,
             @DefaultValue("15m") Duration defaultExpiry,
             @DefaultValue("5") int maxAttempts) {}
 
