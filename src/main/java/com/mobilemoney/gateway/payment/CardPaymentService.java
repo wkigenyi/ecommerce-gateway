@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
@@ -64,10 +65,13 @@ public class CardPaymentService {
     private final GatewayProperties props;
     private final Clock clock;
     private final GatewayMetrics metrics;
+    private final PlatformSettings settings;
 
     public CardPaymentService(PaymentRepository payments, MerchantService merchants, CardProcessorSelector selector,
                               PaymentStatusService status, PaymentEventRecorder events, TransactionTemplate tx,
-                              GatewayProperties props, Clock clock, GatewayMetrics metrics) {
+                              GatewayProperties props, Clock clock, GatewayMetrics metrics,
+                              PlatformSettings settings) {
+        this.settings = settings;
         this.payments = payments;
         this.merchants = merchants;
         this.selector = selector;
@@ -111,14 +115,14 @@ public class CardPaymentService {
             throw new ApiException(ErrorCode.UNSUPPORTED_CURRENCY,
                     "Only " + props.payments().currency() + " is supported");
         }
-        GatewayProperties.Cards cards = props.cardSettings();
-        long max = cards.maxAmount();
+        long min = settings.cardMinAmount();
+        long max = settings.cardMaxAmount();
         if (merchant.getCardMaxAmount() != null) {
             max = Math.min(max, merchant.getCardMaxAmount());
         }
-        if (amount < cards.minAmount() || amount > max) {
+        if (amount < min || amount > max) {
             throw new ApiException(ErrorCode.AMOUNT_LIMIT_EXCEEDED,
-                    "A card payment must be between " + cards.minAmount() + " and " + max + " " + currency);
+                    "A card payment must be between " + min + " and " + max + " " + currency);
         }
     }
 

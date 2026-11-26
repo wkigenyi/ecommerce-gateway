@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.provider.ProviderException;
 import com.mobilemoney.gateway.provider.ProviderNotification;
@@ -48,11 +49,13 @@ public class PaymentStatusService {
     private final TransactionTemplate tx;
     private final GatewayProperties props;
     private final Clock clock;
+    private final PlatformSettings settings;
 
     public PaymentStatusService(PaymentRepository payments, ProviderSelector selector,
                                 CardProcessorSelector cardSelector, PaymentEventRecorder events,
                                 ApplicationEventPublisher publisher, TransactionTemplate tx,
-                                GatewayProperties props, Clock clock) {
+                                GatewayProperties props, Clock clock, PlatformSettings settings) {
+        this.settings = settings;
         this.payments = payments;
         this.selector = selector;
         this.cardSelector = cardSelector;
@@ -195,7 +198,7 @@ public class PaymentStatusService {
      * filling in a card page.
      */
     public Duration pendingTimeout(PaymentMethod method) {
-        return method == PaymentMethod.CARD ? props.cardSettings().pendingTimeout()
+        return method == PaymentMethod.CARD ? settings.cardPendingTimeout()
                 : props.payments().pendingTimeout();
     }
 

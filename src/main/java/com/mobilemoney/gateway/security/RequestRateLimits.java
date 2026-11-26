@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.common.ratelimit.RateLimiter;
 import com.mobilemoney.gateway.merchant.Merchant;
@@ -25,6 +26,8 @@ import com.mobilemoney.gateway.merchant.Merchant;
 public class RequestRateLimits {
 
     private final GatewayProperties.RateLimits config;
+    /** The default merchant API limit: admins may change it while the gateway runs. */
+    private final PlatformSettings settings;
     private final GatewayMetrics metrics;
     private final JsonMapper json;
     private final RateLimiter merchantApi;
@@ -32,7 +35,9 @@ public class RequestRateLimits {
     private final RateLimiter publicApi;
     private final RateLimiter publicPay;
 
-    public RequestRateLimits(GatewayProperties props, GatewayMetrics metrics, JsonMapper json, Clock clock) {
+    public RequestRateLimits(GatewayProperties props, GatewayMetrics metrics, JsonMapper json, Clock clock,
+                             PlatformSettings settings) {
+        this.settings = settings;
         this.config = props.rateLimits() != null ? props.rateLimits()
                 : new GatewayProperties.RateLimits(true, 600, 300, 120, 10);
         this.metrics = metrics;
@@ -46,7 +51,7 @@ public class RequestRateLimits {
     /** Returns false (after writing a 429) when the merchant is over its limit. */
     public boolean allowMerchantApi(Merchant merchant, HttpServletResponse response) throws IOException {
         int limit = merchant.getRateLimitPerMinute() != null ? merchant.getRateLimitPerMinute()
-                : config.merchantApiPerMinute();
+                : settings.merchantApiPerMinute();
         return check(merchantApi, merchant.getId().toString(), limit, response);
     }
 

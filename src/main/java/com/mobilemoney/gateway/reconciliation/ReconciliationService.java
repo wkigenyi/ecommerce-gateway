@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.payment.Payment;
 import com.mobilemoney.gateway.payment.PaymentStatus;
@@ -46,9 +47,11 @@ public class ReconciliationService {
     private final GatewayProperties props;
     private final Clock clock;
     private final GatewayMetrics metrics;
+    private final PlatformSettings settings;
 
     public ReconciliationService(JdbcClient jdbc, PaymentStatusService status, GatewayProperties props,
-                                 Clock clock, GatewayMetrics metrics) {
+                                 Clock clock, GatewayMetrics metrics, PlatformSettings settings) {
+        this.settings = settings;
         this.metrics = metrics;
         this.jdbc = jdbc;
         this.status = status;
@@ -133,7 +136,7 @@ public class ReconciliationService {
         var rec = props.reconciliation();
         Instant settled = now.minus(props.payments().recheckAfter());
         Instant expireBefore = now.minus(props.payments().pendingTimeout());
-        Instant cardExpireBefore = now.minus(props.cardSettings().pendingTimeout());
+        Instant cardExpireBefore = now.minus(settings.cardPendingTimeout());
         Instant lateCutoff = now.minus(rec.lateResultWindow());
         return jdbc.sql("""
                         select id from payments

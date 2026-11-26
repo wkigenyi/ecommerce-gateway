@@ -490,3 +490,26 @@ lives: a session's link is that plus `/<token>`. The default, `http://localhost:
 server; to scan a QR code with a phone it must be an address the phone can reach. The page calls
 `/api/public/checkout/**`, which takes no credentials and is limited per client address
 (`RATE_LIMIT_PUBLIC_PER_MINUTE`, `RATE_LIMIT_PUBLIC_PAY_PER_MINUTE`).
+
+### Settings an admin can change
+
+A few settings can also be changed from the console (Settings), and apply at once without a restart:
+
+| Setting | Environment variable (the default) |
+|---|---|
+| Mobile money smallest / largest payment | `PAYMENT_MIN_AMOUNT`, `PAYMENT_MAX_AMOUNT` |
+| Card smallest / largest payment | `CARD_MIN_AMOUNT`, `CARD_MAX_AMOUNT` |
+| Merchant API requests per minute (default per merchant) | `RATE_LIMIT_MERCHANT_API_PER_MINUTE` |
+| Checkout link expiry, payments per link | `CHECKOUT_DEFAULT_EXPIRY`, `CHECKOUT_MAX_ATTEMPTS` |
+| Card payment timeout, card status check interval | `CARD_PENDING_TIMEOUT`, `CARD_RETURN_CHECK_INTERVAL` |
+
+The environment variable stays the default. An admin's value (`PUT /api/admin/settings/{key}`) overrides it,
+and resetting it (`DELETE`) goes back to the environment. Each value has hard bounds, a smallest payment can't
+be set above the largest, and every change is kept (`GET /api/admin/settings/changes`: who, when, old and new).
+With several gateway instances, the others pick a change up within 30 seconds.
+
+Everything else stays in the environment on purpose, and the console shows it read-only (`GET
+/api/admin/settings`, under `environment`): secrets only as set or not set; addresses the gateway connects to,
+`TRUSTED_PROXIES` and the database, where a wrong value takes the gateway down with no console left to fix it;
+and the checks on admins themselves (second approver on payouts, rate limits on or off, login lock-out). The
+list of what may be changed is `PlatformSetting` in the code; nothing else can be stored.

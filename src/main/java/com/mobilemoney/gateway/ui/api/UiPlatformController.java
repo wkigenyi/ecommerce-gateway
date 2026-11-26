@@ -4,6 +4,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.provider.card.CardProcessorRegistry;
 
 /** Platform defaults the admin screens show next to per-merchant overrides. */
@@ -11,23 +12,23 @@ import com.mobilemoney.gateway.provider.card.CardProcessorRegistry;
 class UiPlatformController {
 
     private final GatewayProperties props;
+    private final PlatformSettings settings;
     private final CardProcessorRegistry cardProcessors;
 
-    UiPlatformController(GatewayProperties props, CardProcessorRegistry cardProcessors) {
+    UiPlatformController(GatewayProperties props, PlatformSettings settings, CardProcessorRegistry cardProcessors) {
         this.props = props;
+        this.settings = settings;
         this.cardProcessors = cardProcessors;
     }
 
+    /** The values in force, including any an admin set under Settings. */
     @GetMapping("/api/ui/admin/platform")
     PlatformDefaults platform() {
-        int rateLimit = props.rateLimits() == null ? 600 : props.rateLimits().merchantApiPerMinute();
         var payments = props.payments();
-        var cards = props.cardSettings();
-        return new PlatformDefaults(rateLimit,
+        return new PlatformDefaults(settings.merchantApiPerMinute(),
                 payments == null ? "UGX" : payments.currency(),
-                payments == null ? 500 : payments.minAmount(),
-                payments == null ? 5_000_000 : payments.maxAmount(),
-                cards.minAmount(), cards.maxAmount(),
+                settings.paymentMinAmount(), settings.paymentMaxAmount(),
+                settings.cardMinAmount(), settings.cardMaxAmount(),
                 cardProcessors.mock().isPresent() || cardProcessors.real().isPresent());
     }
 

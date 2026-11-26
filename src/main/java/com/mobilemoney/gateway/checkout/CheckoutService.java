@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
@@ -89,11 +90,14 @@ public class CheckoutService {
     private final GatewayProperties props;
     private final GatewayProperties.Checkout config;
     private final Clock clock;
+    /** Session expiry, attempts and the card status check: admins may change them while the gateway runs. */
+    private final PlatformSettings settings;
 
     public CheckoutService(CheckoutSessionRepository sessions, PaymentRepository payments,
                            PaymentService paymentService, CardPaymentService cardPayments,
                            PaymentStatusService paymentStatus, MerchantService merchants, MerchantBilling billing,
-                           TransactionTemplate tx, GatewayProperties props, Clock clock) {
+                           TransactionTemplate tx, GatewayProperties props, Clock clock, PlatformSettings settings) {
+        this.settings = settings;
         this.sessions = sessions;
         this.payments = payments;
         this.paymentService = paymentService;
@@ -119,7 +123,7 @@ public class CheckoutService {
         String description = cmd.description() == null ? null : cmd.description().trim();
         String callbackUrl = WebhookUrls.normalize(cmd.callbackUrl());
         String returnUrl = normalizeReturnUrl(cmd.returnUrl());
-        Duration expiry = cmd.expiresInSeconds() == null ? config.defaultExpiry()
+        Duration expiry = cmd.expiresInSeconds() == null ? settings.checkoutDefaultExpiry()
                 : Duration.ofSeconds(cmd.expiresInSeconds());
         List<PaymentMethod> asked = cmd.paymentMethods() == null ? null
                 : cmd.paymentMethods().stream().distinct().sorted().toList();
@@ -281,7 +285,7 @@ public class CheckoutService {
             return false;
         }
         Instant last = latest.getLastCheckedAt() != null ? latest.getLastCheckedAt() : latest.getCreatedAt();
-        if (last.plus(props.cardSettings().returnCheckInterval()).isAfter(clock.instant())) {
+        if (last.plus(settings.cardReturnCheckInterval()).isAfter(clock.instant())) {
             return false;
         }
         try {
@@ -325,7 +329,7 @@ public class CheckoutService {
                 throw new ApiException(ErrorCode.CHECKOUT_METHOD_NOT_OFFERED, method == PaymentMethod.CARD
                         ? "This payment link doesn't take cards." : "This payment link doesn't take mobile money.");
             }
-            if (session.getAttempts() >= config.maxAttempts()) {
+            if (session.getAttempts() >= settings.checkoutMaxAttempts()) {
                 throw new ApiException(ErrorCode.CHECKOUT_ATTEMPTS_EXCEEDED,
                         "Too many attempts on this payment link. Ask the shop for a new one.");
             }
@@ -493,7 +497,7 @@ public class CheckoutService {
             shown = payments.findById(session.getPaidPaymentId()).orElse(latest);
         }
         int remaining = status == CheckoutStatus.OPEN || status == CheckoutStatus.PENDING
-                ? Math.max(0, config.maxAttempts() - session.getAttempts()) : 0;
+                ? Math.max(0, settings.checkoutMaxAttempts() - session.getAttempts()) : 0;
         return new View(session, status, shown, url(session), remaining);
     }
 

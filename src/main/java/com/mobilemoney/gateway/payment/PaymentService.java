@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
 import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
@@ -73,12 +74,14 @@ public class PaymentService {
     private final Clock clock;
     private final GatewayMetrics metrics;
     private final MerchantBilling billing;
+    private final PlatformSettings settings;
 
     public PaymentService(PaymentRepository payments, MerchantService merchants, NetworkRouter router,
                           ProviderSelector selector, PaymentStatusService status, PaymentEventRecorder events,
                           TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics,
-                          MerchantBilling billing) {
+                          MerchantBilling billing, PlatformSettings settings) {
         this.billing = billing;
+        this.settings = settings;
         this.payments = payments;
         this.merchants = merchants;
         this.router = router;
@@ -235,8 +238,8 @@ public class PaymentService {
             throw new ApiException(ErrorCode.UNSUPPORTED_CURRENCY,
                     "Only " + props.payments().currency() + " is supported");
         }
-        long min = props.payments().minAmount();
-        long max = props.payments().maxAmount();
+        long min = settings.paymentMinAmount();
+        long max = settings.paymentMaxAmount();
         if (merchant.getMaxAmount() != null) {
             max = Math.min(max, merchant.getMaxAmount());
         }

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 import com.mobilemoney.gateway.accounting.AccountingCheckResults;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.settings.PlatformSettings;
 
 /**
  * Daily (UTC) summary of payments, plus anything that needs a human to look at it. Without provider
@@ -82,9 +83,11 @@ public class ReconciliationReportService {
     private final GatewayProperties props;
     private final AccountingCheckResults checks;
     private final Clock clock;
+    private final PlatformSettings settings;
 
     public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, AccountingCheckResults checks,
-                                       Clock clock) {
+                                       Clock clock, PlatformSettings settings) {
+        this.settings = settings;
         this.jdbc = jdbc;
         this.checks = checks;
         this.props = props;
@@ -110,7 +113,7 @@ public class ReconciliationReportService {
         Duration grace = props.reconciliation().interval().multipliedBy(2);
         Instant overdueBefore = clock.instant().minus(props.payments().pendingTimeout()).minus(grace);
         // Card payments are given longer before they expire.
-        Instant cardOverdueBefore = clock.instant().minus(props.cardSettings().pendingTimeout()).minus(grace);
+        Instant cardOverdueBefore = clock.instant().minus(settings.cardPendingTimeout()).minus(grace);
         List<Issue> overdue = jdbc.sql("select " + ISSUE_COLUMNS + ", p.updated_at as at from payments p "
                         + "where p.status in ('CREATED', 'PENDING') and p.created_at < "
                         + "case when p.method = 'CARD' then cast(:cardBefore as timestamptz) "
