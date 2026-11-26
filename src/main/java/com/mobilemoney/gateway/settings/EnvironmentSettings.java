@@ -72,15 +72,13 @@ public class EnvironmentSettings {
             new Item(Group.PROVIDERS, "Mock card processor secret", "MOCK_CARD_NOTIFICATION_SECRET",
                     "gateway.cards.mock-notification-secret", true, SECRET),
 
-            new Item(Group.ACCOUNTING, "Fineract", "FINERACT_ENABLED", "gateway.fineract.enabled", false, START_UP),
-            new Item(Group.ACCOUNTING, "Fineract address", "FINERACT_BASE_URL", "gateway.fineract.base-url", false,
-                    CONNECTION),
-            new Item(Group.ACCOUNTING, "Fineract tenant", "FINERACT_TENANT", "gateway.fineract.tenant", false,
-                    CONNECTION),
-            new Item(Group.ACCOUNTING, "Fineract user", "FINERACT_USERNAME", "gateway.fineract.username", false,
-                    CONNECTION),
-            new Item(Group.ACCOUNTING, "Fineract password", "FINERACT_PASSWORD", "gateway.fineract.password", true,
-                    SECRET),
+            // The connection itself (address, tenant, user, password, timeouts) is under Settings > Fineract.
+            new Item(Group.ACCOUNTING, "Fineract", "FINERACT_ENABLED", "gateway.fineract.enabled", false,
+                    "Turning the books on or off decides what is booked from then on; payments made while off "
+                            + "are never booked. Change it in the environment and restart."),
+            new Item(Group.ACCOUNTING, "Fineract tenant time zone", "FINERACT_TENANT_ZONE",
+                    "gateway.fineract.tenant-zone", false, "Must match the Fineract tenant's zone: bookings are "
+                            + "dated in it, and changing it moves them across days. Change it with the tenant."),
 
             new Item(Group.BILLING, "VAT on fees (basis points)", "VAT_RATE_BPS", "gateway.billing.vat-rate-bps",
                     false, START_UP),

@@ -48,19 +48,46 @@ public class FineractClient {
         }
     }
 
-    private final RestClient http;
+    private final RestClient.Builder builder;
     private final JsonMapper json;
+    /** Swapped as a whole when an admin changes the connection; null while none is configured. */
+    private volatile RestClient http;
 
     public FineractClient(RestClient.Builder builder, GatewayProperties.Fineract config, JsonMapper json) {
+        this(builder, FineractConnection.of(config), json);
+    }
+
+    public FineractClient(RestClient.Builder builder, FineractConnection connection, JsonMapper json) {
+        this.builder = builder;
         this.json = json;
+        configure(connection);
+    }
+
+    /**
+     * Points the client at {@code connection} for every call from now on. Calls already under way finish on the
+     * old one. Null or incomplete: calls fail with "not configured" until a complete one is given.
+     */
+    public void configure(FineractConnection connection) {
+        this.http = connection == null || !connection.complete() ? null : build(builder, connection);
+    }
+
+    private static RestClient build(RestClient.Builder builder, FineractConnection c) {
         String basic = Base64.getEncoder().encodeToString(
-                (config.username() + ":" + config.password()).getBytes(StandardCharsets.UTF_8));
-        this.http = ProviderHttp.client(builder, config.baseUrl(), config.connectTimeout(), config.readTimeout())
+                (c.username() + ":" + (c.password() == null ? "" : c.password())).getBytes(StandardCharsets.UTF_8));
+        return ProviderHttp.client(builder, c.baseUrl(), c.connectTimeout(), c.readTimeout())
                 .mutate()
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Basic " + basic)
-                .defaultHeader("Fineract-Platform-TenantId", config.tenant())
+                .defaultHeader("Fineract-Platform-TenantId", c.tenant())
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();
+    }
+
+    private RestClient http() {
+        RestClient current = http;
+        if (current == null) {
+            throw new FineractException("Fineract is not configured: no address or user name", 0, "");
+        }
+        return current;
     }
 
     public static String date(LocalDate d) {
@@ -68,16 +95,16 @@ public class FineractClient {
     }
 
     public JsonNode get(String path) {
-        return send("GET " + path, http.get().uri(path));
+        return send("GET " + path, http().get().uri(path));
     }
 
     public JsonNode post(String path, Map<String, Object> body) {
-        return send("POST " + path, http.post().uri(path).contentType(MediaType.APPLICATION_JSON)
+        return send("POST " + path, http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .body(json.writeValueAsString(body)));
     }
 
     public JsonNode put(String path, Map<String, Object> body) {
-        return send("PUT " + path, http.put().uri(path).contentType(MediaType.APPLICATION_JSON)
+        return send("PUT " + path, http().put().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .body(json.writeValueAsString(body)));
     }
 
@@ -104,7 +131,7 @@ public class FineractClient {
             item.put("body", r.body() == null ? "{}" : json.writeValueAsString(r.body()));
             payload.add(item);
         }
-        JsonNode result = send("POST batches", http.post().uri("/batches?enclosingTransaction=true")
+        JsonNode result = send("POST batches", http().post().uri("/batches?enclosingTransaction=true")
                 .contentType(MediaType.APPLICATION_JSON).body(json.writeValueAsString(payload)));
         List<BatchResponse> out = new ArrayList<>();
         for (JsonNode r : result) {

@@ -134,6 +134,8 @@ gateway:
     enabled: ${FINERACT_ENABLED:false}
     base-url: ${FINERACT_BASE_URL:}
     tenant: ${FINERACT_TENANT:default}
+    # Must match the Fineract tenant's time zone: bookings are dated in it.
+    tenant-zone: ${FINERACT_TENANT_ZONE:Africa/Kampala}
     # A service user with only the permissions the gateway needs.
     username: ${FINERACT_USERNAME:}
     password: ${FINERACT_PASSWORD:}

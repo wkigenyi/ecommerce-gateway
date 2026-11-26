@@ -52,6 +52,17 @@ public class FineractSetup {
         }
     }
 
+    /**
+     * Forgets the catalog after the connection changed, and runs set-up again at once in the background. Until
+     * it succeeds, accounting work stays queued, as at start-up. Against the same books it only finds what is
+     * already there.
+     */
+    public void reset() {
+        catalog.set(null);
+        lastError = null;
+        Thread.ofVirtual().name("fineract-setup").start(this::ensureSetUp);
+    }
+
     /** The catalog, once set-up has succeeded. */
     public Optional<FineractCatalog> catalog() {
         return Optional.ofNullable(catalog.get());

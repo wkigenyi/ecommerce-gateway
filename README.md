@@ -513,3 +513,7 @@ Everything else stays in the environment on purpose, and the console shows it re
 `TRUSTED_PROXIES` and the database, where a wrong value takes the gateway down with no console left to fix it;
 and the checks on admins themselves (second approver on payouts, rate limits on or off, login lock-out). The
 list of what may be changed is `PlatformSetting` in the code; nothing else can be stored.
+
+The Fineract connection (address, tenant, user, password, timeouts) can also be changed from the console,
+after a test that it reaches the same books: see [docs/fineract.md](docs/fineract.md), "Changing the
+connection from the console".

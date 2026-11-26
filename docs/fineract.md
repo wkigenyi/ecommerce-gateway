@@ -57,3 +57,28 @@ its data and restart:
 docker compose --profile fineract rm -sf fineract fineract-db
 docker volume rm mobile-money_fineract-pgdata
 ```
+
+## Changing the connection from the console
+
+Fineract need not run next to the gateway, so its connection can be changed under Settings > Fineract in the
+admin console without a redeploy: address (`FINERACT_BASE_URL`), tenant, user name, password, connect and read
+timeouts. The environment's values stay the default; "back to the environment" removes the console's.
+
+- **Test** tries a connection and changes nothing: does the server answer and which Fineract version it runs
+  (from `/fineract-provider/actuator/info`; the gateway is tested with 1.16), does it accept the user on that
+  tenant, is the gateway's chart of accounts there, and are these **the same books**: up to three merchant
+  accounts the gateway opened are looked up there by id and must have the same account numbers.
+- **Save** runs the test again and refuses the connection if any part fails, above all other books: the
+  gateway's merchant accounts and bookings refer to accounts in the books it has, so pointing it at others
+  would post to the wrong accounts. Moving to new books means re-opening merchant accounts there, which the
+  console does not do. "Back to the environment" passes the same test.
+- The password is stored encrypted with `ENCRYPTION_KEY` and never shown; leave it empty to keep it. The
+  history (`GET /api/admin/settings/fineract/changes`) records who changed what, never the password.
+- A change applies at once: the client is repointed and set-up runs again (against the same books it only
+  finds what is there); queued bookings then go to the new connection. Other instances follow within 30
+  seconds. Payments never wait for Fineract.
+- `FINERACT_ENABLED` and `FINERACT_TENANT_ZONE` stay in the environment: turning the books on or off decides
+  what gets booked, and the zone dates every booking.
+
+API: `GET /api/admin/settings/fineract`, `POST .../test` (body: the entries), `POST .../test-environment`,
+`PUT` (save), `DELETE` (back to the environment), `GET .../changes`; the same under `/api/ui/admin/...`.

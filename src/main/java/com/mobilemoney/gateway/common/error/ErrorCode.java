@@ -25,6 +25,8 @@ public enum ErrorCode {
     CHECKOUT_METHOD_NOT_OFFERED(HttpStatus.BAD_REQUEST),
     PAYMENT_METHOD_NOT_ENABLED(HttpStatus.UNPROCESSABLE_CONTENT),
     CARD_PAYMENTS_TEST_ONLY(HttpStatus.UNPROCESSABLE_CONTENT),
+    /** A Fineract connection an admin tried to save or restore failed its checks: not reachable, refused, or other books. */
+    CONNECTION_CHECK_FAILED(HttpStatus.UNPROCESSABLE_CONTENT),
     NOT_FOUND(HttpStatus.NOT_FOUND),
     CONFLICT(HttpStatus.CONFLICT),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
