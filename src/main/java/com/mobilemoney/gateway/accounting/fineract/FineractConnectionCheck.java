@@ -99,16 +99,18 @@ public class FineractConnectionCheck {
             checks.add(new Check(Item.SERVER, Status.WARN, "The address usually ends in /fineract-provider/api/v1"));
             return null;
         }
-        String infoUrl = base.substring(0, base.length() - "/api/v1".length()) + "/actuator/info";
+        String root = base.substring(0, base.length() - "/api/v1".length());
         try {
-            RestClient http = ProviderHttp.client(builder, infoUrl, c.connectTimeout(), c.readTimeout());
-            ProviderHttp.Response res = ProviderHttp.exchange(http.get());
+            RestClient http = ProviderHttp.client(builder, root, c.connectTimeout(), c.readTimeout());
+            ProviderHttp.Response res = ProviderHttp.exchange(http.get().uri("/actuator/info"));
             if (!res.is2xx()) {
                 checks.add(new Check(Item.SERVER, Status.OK, "The server answers"));
                 return null;
             }
             JsonNode info = ProviderHttp.parse(json, res.body());
-            String v = info == null ? "" : info.path("build").path("version").asString("");
+            // Fineract 1.16 puts it under git.build; a standard Spring Boot build-info under build.
+            String v = info == null ? "" : info.path("git").path("build").path("version")
+                    .asString(info.path("build").path("version").asString(""));
             checks.add(new Check(Item.SERVER, Status.OK, "The server answers"));
             return v.isBlank() ? null : v;
         } catch (RuntimeException e) {

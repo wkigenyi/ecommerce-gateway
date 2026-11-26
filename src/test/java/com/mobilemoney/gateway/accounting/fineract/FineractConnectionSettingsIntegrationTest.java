@@ -68,7 +68,7 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
         books.resetAll();
         opened = openedAccounts();
         books.stubFor(get(urlEqualTo("/fineract-provider/actuator/info"))
-                .willReturn(okJson("{\"build\":{\"version\":\"1.16.1\"}}")));
+                .willReturn(okJson("{\"git\":{\"build\":{\"version\":\"1.16.1\"}}}")));
         String gl = Arrays.stream(AccountingSetup.GlAccount.values())
                 .map(a -> "{\"glCode\":\"" + a.code + "\"}").collect(Collectors.joining(",", "[", "]"));
         books.stubFor(get(urlPathEqualTo("/fineract-provider/api/v1/glaccounts"))
