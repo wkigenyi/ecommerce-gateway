@@ -103,6 +103,12 @@ public class FineractClient {
                 .body(json.writeValueAsString(body)));
     }
 
+    /** A POST that Fineract answers from its cache when repeated with the same key ({@code x-served-from-cache}). */
+    public JsonNode post(String path, Map<String, Object> body, String idempotencyKey) {
+        return send("POST " + path, http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
+                .header(IDEMPOTENCY_KEY, idempotencyKey).body(json.writeValueAsString(body)));
+    }
+
     public JsonNode put(String path, Map<String, Object> body) {
         return send("PUT " + path, http().put().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .body(json.writeValueAsString(body)));

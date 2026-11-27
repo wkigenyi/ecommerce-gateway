@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.mobilemoney.gateway.accounting.AccountingCheckResults;
+import com.mobilemoney.gateway.accounting.CardReconciliation;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.settings.PlatformSettings;
 
@@ -42,13 +43,16 @@ public class ReconciliationReportService {
      * @param successfulWithoutProviderTransactionId successful real payments without the provider's id
      * @param accounting       gateway ↔ Fineract: the stored check for this day, and (live, whatever the day) bookings
      *                         that are stuck and days never booked
+     * @param cards            card money (live, whatever the day): settlement lines that do not match, payments not
+     *                         settled, releases left half-way, journal entries stuck, and the processor's balance
      */
     public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
                          List<Issue> lateResults, List<Issue> missingAccountingEntries,
-                         List<Issue> successfulWithoutProviderTransactionId, Accounting accounting) {
+                         List<Issue> successfulWithoutProviderTransactionId, Accounting accounting,
+                         CardReconciliation.Cards cards) {
         public int issueCount() {
             return overduePending.size() + missingAccountingEntries.size()
-                    + successfulWithoutProviderTransactionId.size() + accounting.issueCount();
+                    + successfulWithoutProviderTransactionId.size() + accounting.issueCount() + cards.issueCount();
         }
     }
 
@@ -84,9 +88,11 @@ public class ReconciliationReportService {
     private final AccountingCheckResults checks;
     private final Clock clock;
     private final PlatformSettings settings;
+    private final CardReconciliation cardReconciliation;
 
     public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, AccountingCheckResults checks,
-                                       Clock clock, PlatformSettings settings) {
+                                       Clock clock, PlatformSettings settings, CardReconciliation cardReconciliation) {
+        this.cardReconciliation = cardReconciliation;
         this.settings = settings;
         this.jdbc = jdbc;
         this.checks = checks;
@@ -146,7 +152,8 @@ public class ReconciliationReportService {
                 .param("from", from).param("to", to)
                 .query(ReconciliationReportService::issue).list();
 
-        return new Report(date, total, totals, overdue, late, missingCredits, noProviderId, accounting(date));
+        return new Report(date, total, totals, overdue, late, missingCredits, noProviderId, accounting(date),
+                cardReconciliation.now());
     }
 
     private Accounting accounting(LocalDate date) {

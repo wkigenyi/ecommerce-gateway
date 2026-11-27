@@ -307,7 +307,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | H | Cards: chart additions, payment types, charges and the "Merchant card" product (10.3, 10.4), with the bootstrap adding mappings to existing products; card fee plans; card accounts opened when cards are on. **Done** (V17): card payments are AGGREGATOR and get their card fee; not booked yet | Card fee plan and card account on the merchant page (brief 0017) |
 | I | Cards: card day bookings, release and cover job with holdback and reserve (10.6, 10.7); balances and statements; drop `ck_payments_card_test_only`. **Done** (V18): a release or cover is two bookings, the deposit sent only once its withdrawal is POSTED (`after_booking_id`); statements list card payments, and releases and covers are listed with the card money (not as statement lines, like payouts); the 1950 GL balance check waits for phase K, half-way transfers show as bookings PENDING over 2 hours | Card money (held, reserve, releases), card statement, card terms on merchant settings (brief 0018) |
 | J | Cards: refunds and disputes booked (admin-recorded disputes first); write-off of card receivables. **Done** (V19): refunds, disputes (OPEN, then WON / LOST / ACCEPTED) and write-offs recorded by admins; a chargeback fee is its own fee-only booking after the withdrawal; a write-off is a deposit with payment type "Card write-off" mapped to 5900, so Fineract books Dr 5900, Cr 1310 (checked on Fineract 1.16.1: a withdrawal past the balance books the overdrawn part to 1310), approved by a second admin | Refunds and disputes on the payment, disputes page, write-offs (brief 0019) |
-| K | Cards: Flutterwave settlement import, journal entries, the three reconciliation legs (10.9) | Report sections |
+| K | Cards: Flutterwave settlement import, journal entries, the three reconciliation legs (10.9). **Done** (V20): settlements recorded through the admin API (the Flutterwave adapter will call the same), each with its payments matched by `tx_ref`, as one journal entry Dr 1200 net, Dr 5120 fees, Cr 1120 (outbox `journal_postings`, checked daily by transaction id; checked on local Fineract 1.16.1); the report's `cards` section lists settlement lines that do not match, LIVE card payments not settled within 3 days, releases and covers left half-way (the 1950 check, from the gateway's side), stuck journal entries, and 1120 as the gateway has it next to Flutterwave's last reported balance | Settlements, journal entries, report sections (brief 0020) |
 
 Each phase ships on its own and leaves the books consistent.
 
@@ -409,8 +409,9 @@ Not posted: card payments that fail or expire, and anything in the TEST environm
 already means fee-only): `20261127-CW1-<merchant>`. The others follow the payout pattern: `rl-<yyyymmdd>-<merchant>`
 (release; the deposit side adds `-in`), `cv-<yyyymmdd>-<merchant>` (cover), `rf-<refund id>`, `cb-<dispute id>`,
 `cbr-<dispute id>`. All base64url ids, within the 42 characters of section 4.1. Journal entries carry the key as
-their reference number, which Fineract keeps unique (Q10): a repeat is refused, and the entry is found again by it,
-like a deposit by its external id.
+their reference number and as the `Idempotency-Key`. Fineract 1.16.1 does not keep the reference number unique
+(Q10, checked): a repeat within its idempotency cache is answered from the cache, and before any retry the gateway
+looks the entry up by its date and reference, so a repeat after the cache has expired is not sent either.
 
 **Withdrawals are never batched with anything else.** Fineract does not roll back a withdrawal that is part of a
 batch (Q9), so a booking with a withdrawal is sent as steps, one Fineract call each, every step with its own
@@ -505,6 +506,6 @@ Differences go to the reconciliation report, as now.
 |---|---|---|
 | Q8 | ~~Can a payment channel mapping be added to an existing savings product?~~ **Yes** (2026-11-27): a channel can be added to a product and mapped to any GL account. The settlement product gains "Card release" → 1950. | Answered |
 | Q9 | ~~Does a batch with a withdrawal roll back as one?~~ **No** (2026-11-27): in Fineract a withdrawal in a batch is done independently and is not rolled back. Bookings with a withdrawal are sent as separate steps (10.6). | Answered |
-| Q10 | ~~Can a journal entry be sent twice safely and found again?~~ **Yes** (2026-11-27): Fineract keeps the reference number unique, so it is the journal entry's key. | Answered |
+| Q10 | ~~Can a journal entry be sent twice safely and found again?~~ **Yes, with care** (2026-11-27, checked on local 1.16.1 in phase K): the reference number is *not* unique (the same entry posted twice made two entries), but an `Idempotency-Key` makes a repeat answer from the cache, and an entry is found again by date and reference (`GET /journalentries?manualEntriesOnly=true&fromDate=…&toDate=…`, reference in each item). The gateway does both. | Answered |
 | Q11 | Placeholders to confirm at go-live: card fee 5.5%, holdback 2 days, reserve 10% for 120 days, card fee kept on refunds, chargeback fee passed on at Flutterwave's charge. | You, at go-live |
 | Q12 | Accountant: Flutterwave's VAT on its fee (input VAT, if we are registered) is booked to 5120 with the fee until Q4 is answered. | Accountant |

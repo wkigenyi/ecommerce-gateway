@@ -137,6 +137,12 @@ digits the processor reports. Only a **mock card processor** exists so far (`pro
     owes after the daily cover can be written off: `POST /api/admin/merchants/{id}/card-write-offs`, approved by
     another admin (`POST /api/admin/card-write-offs/{id}/approve`), booked as a deposit with payment type "Card
     write-off" (Dr 5900, Cr 1310). Only LIVE payments are booked.
+  - Flutterwave's settlements to our bank are recorded from its settlement report with
+    `POST /api/admin/card-settlements` (the payments it paid, each by its `tx_ref` = `payments.provider_ref`,
+    with Flutterwave's fee; what it held back; the net). Each becomes one GL journal entry (Dr 1200 net, Dr 5120
+    fees, Cr 1120), sent by the posting job (`GET /api/admin/journal-postings`, retry a DEAD one with
+    `POST .../{id}/retry`) and checked daily. The reconciliation report's `cards` section lists what does not
+    match.
 - **Enable cards for a merchant** (off by default):
   `PATCH /api/admin/merchants/{id} {"cardsEnabled": true}`. `{"cardMaxAmount": 200000}` sets the merchant's
   own card limit, separate from `maxAmount` (`0` clears it). The platform's card limits are `CARD_MIN_AMOUNT`

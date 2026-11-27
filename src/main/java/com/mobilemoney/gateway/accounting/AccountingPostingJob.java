@@ -27,6 +27,7 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChanne
 import com.mobilemoney.gateway.accounting.fineract.FineractAccounts;
 import com.mobilemoney.gateway.accounting.fineract.FineractCatalog;
 import com.mobilemoney.gateway.accounting.fineract.FineractException;
+import com.mobilemoney.gateway.accounting.fineract.FineractJournal;
 import com.mobilemoney.gateway.accounting.fineract.FineractPoster;
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
@@ -67,6 +68,8 @@ public class AccountingPostingJob {
 
     private final AccountingBookings bookings;
     private final CardReleases cardReleases;
+    private final JournalPostings journals;
+    private final FineractJournal journal;
     private final MerchantAccounts accounts;
     private final FineractSetup setup;
     private final FineractPoster poster;
@@ -76,12 +79,14 @@ public class AccountingPostingJob {
     private final Counter posted;
     private Instant nextStaleCheck = Instant.MIN;
 
-    public AccountingPostingJob(AccountingBookings bookings, CardReleases cardReleases, AccountingEntries entries,
-                                MerchantAccounts accounts, FineractSetup setup, FineractPoster poster,
-                                FineractAccounts fineractAccounts, GatewayProperties props, Clock clock,
-                                MeterRegistry meters) {
+    public AccountingPostingJob(AccountingBookings bookings, CardReleases cardReleases, JournalPostings journals,
+                                FineractJournal journal, AccountingEntries entries, MerchantAccounts accounts,
+                                FineractSetup setup, FineractPoster poster, FineractAccounts fineractAccounts,
+                                GatewayProperties props, Clock clock, MeterRegistry meters) {
         this.bookings = bookings;
         this.cardReleases = cardReleases;
+        this.journals = journals;
+        this.journal = journal;
         this.accounts = accounts;
         this.setup = setup;
         this.poster = poster;
@@ -134,11 +139,52 @@ public class AccountingPostingJob {
                 stopped.add(account);
             }
         }
+        for (JournalPostings.Posting j : journals.due(BATCH)) {
+            if (sendJournal(j, catalog.get())) {
+                booked++;
+            }
+        }
         if (!clock.instant().isBefore(nextStaleCheck)) {
             nextStaleCheck = clock.instant().plus(STALE_CHECK_EVERY);
             refreshStaleBalances();
         }
         return booked;
+    }
+
+    /**
+     * Sends a GL journal entry. A retry first looks for the entry in Fineract: it does not keep reference numbers
+     * unique, and its idempotency cache may have expired since the attempt whose answer was lost.
+     */
+    private boolean sendJournal(JournalPostings.Posting j, FineractCatalog catalog) {
+        try {
+            Optional<String> existing = j.attempts() > 0 ? journal.find(j.reference(), j.valueDate())
+                    : Optional.empty();
+            String tx = existing.isPresent() ? existing.get()
+                    : journal.post(j.reference(), j.valueDate(), j.currency(), j.comments(), j.lines(), catalog);
+            journals.markPosted(j.id(), tx);
+            posted.increment();
+            log.info("Posted journal entry {} in Fineract ({} {}, transaction {})", j.reference(), j.amount(),
+                    j.currency(), tx);
+            return true;
+        } catch (FineractException e) {
+            journalFailed(j, e.getMessage(), e.retryable());
+        } catch (RuntimeException e) {
+            journalFailed(j, ProviderHttp.rootMessage(e), false);
+        }
+        return false;
+    }
+
+    private void journalFailed(JournalPostings.Posting j, String error, boolean retryable) {
+        int attempt = j.attempts() + 1;
+        Instant next = retryable || attempt < MAX_REFUSED_ATTEMPTS
+                ? clock.instant().plus(BACKOFF.get(Math.min(attempt, BACKOFF.size()) - 1)) : null;
+        journals.markAttemptFailed(j.id(), error, next);
+        if (next == null) {
+            log.error("Journal entry {} DEAD after {} attempts: {}", j.reference(), attempt, error);
+        } else {
+            log.warn("Journal entry {} not posted (attempt {}), retrying at {}: {}", j.reference(), attempt, next,
+                    error);
+        }
     }
 
     /** Reads the balance of accounts not read for {@link #BALANCE_MAX_AGE}, a few at a time. */

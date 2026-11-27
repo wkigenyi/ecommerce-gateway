@@ -3,8 +3,10 @@ package com.mobilemoney.gateway.accounting;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
@@ -17,6 +19,7 @@ import com.mobilemoney.gateway.accounting.AccountingCheckResults.CheckRun;
 import com.mobilemoney.gateway.accounting.AccountingCheckResults.IssueKind;
 import com.mobilemoney.gateway.accounting.fineract.FineractAccounts;
 import com.mobilemoney.gateway.accounting.fineract.FineractException;
+import com.mobilemoney.gateway.accounting.fineract.FineractJournal;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.provider.ProviderHttp;
 
@@ -45,14 +48,18 @@ public class AccountingCheck {
     private final AccountingCheckResults results;
     private final MerchantAccounts accounts;
     private final FineractAccounts fineract;
+    private final JournalPostings journals;
+    private final FineractJournal journal;
     private final GatewayProperties props;
     private final Clock clock;
 
     public AccountingCheck(AccountingCheckResults results, MerchantAccounts accounts, FineractAccounts fineract,
-                           GatewayProperties props, Clock clock) {
+                           JournalPostings journals, FineractJournal journal, GatewayProperties props, Clock clock) {
         this.results = results;
         this.accounts = accounts;
         this.fineract = fineract;
+        this.journals = journals;
+        this.journal = journal;
         this.props = props;
         this.clock = clock;
     }
@@ -86,6 +93,12 @@ public class AccountingCheck {
                 bookings++;
                 if (checkBooking(runId, b, account(open, b))) {
                     results.markVerified(b.id());
+                }
+            }
+            for (JournalPostings.Posting j : journals.unverified(MAX_BOOKINGS)) {
+                bookings++;
+                if (checkJournal(runId, j)) {
+                    journals.markVerified(j.id());
                 }
             }
             for (MerchantAccounts.Row a : accounts.open()) {
@@ -142,6 +155,49 @@ public class AccountingCheck {
             ok = false;
         }
         return ok;
+    }
+
+    /**
+     * A journal entry (no merchant account): Fineract has it under the transaction id it gave, not reversed, with
+     * the same amount on each GL account and side. Returns whether it passed.
+     */
+    private boolean checkJournal(long runId, JournalPostings.Posting j) {
+        List<FineractJournal.EntryLine> lines;
+        try {
+            lines = j.fineractTransactionId() == null ? List.of() : journal.lines(j.fineractTransactionId());
+        } catch (FineractException e) {
+            if (e.status() != 404) {
+                throw e;
+            }
+            lines = List.of(); // reported as missing below; the rest of the check goes on
+        }
+        if (lines.isEmpty()) {
+            results.addIssue(runId, IssueKind.MISSING_IN_FINERACT, null, null, j.reference(), j.amount(), null,
+                    "Fineract has no journal entry " + j.fineractTransactionId() + " for " + j.reference());
+            return false;
+        }
+        if (lines.stream().anyMatch(FineractJournal.EntryLine::reversed)) {
+            results.addIssue(runId, IssueKind.REVERSED_IN_FINERACT, null, null, j.reference(), j.amount(), null,
+                    "Fineract journal entry " + j.fineractTransactionId() + " was reversed");
+            return false;
+        }
+        Map<String, Long> expected = new TreeMap<>();
+        for (FineractJournal.Line l : j.lines()) {
+            expected.merge(l.side() + " " + l.account().code, l.amount(), Long::sum);
+        }
+        Map<String, Long> actual = new TreeMap<>();
+        for (FineractJournal.EntryLine l : lines) {
+            actual.merge(l.side() + " " + l.glCode(), l.amount(), Long::sum);
+        }
+        if (!expected.equals(actual)) {
+            long actualDebits = lines.stream().filter(l -> l.side() == FineractJournal.Side.DEBIT)
+                    .mapToLong(FineractJournal.EntryLine::amount).sum();
+            results.addIssue(runId, IssueKind.AMOUNT_MISMATCH, null, null, j.reference(), j.amount(), actualDebits,
+                    "Fineract journal entry " + j.fineractTransactionId() + " is " + actual + ", the gateway sent "
+                            + expected);
+            return false;
+        }
+        return true;
     }
 
     private void checkBalance(long runId, MerchantAccounts.Row a) {

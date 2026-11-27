@@ -45,6 +45,11 @@ class FineractConfig {
     }
 
     @Bean
+    FineractJournal fineractJournal(FineractClient client) {
+        return new FineractJournal(client);
+    }
+
+    @Bean
     FineractAccounts fineractAccounts(FineractClient client) {
         return new FineractAccounts(client);
     }

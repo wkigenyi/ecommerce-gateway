@@ -40,6 +40,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 
 import com.mobilemoney.gateway.IntegrationTest;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.FeeCharge;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.GlAccount;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
@@ -251,13 +252,13 @@ class CardMoneyIntegrationTest extends IntegrationTest {
         balanceInFineract(SETTLEMENT_ACCOUNT, 9_000);
         mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
                 .with(admin())).andExpect(status().isOk());
-        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> merchant.equals(i.merchantId()));
         // Off by one in Fineract, and the check says so.
         balanceInFineract(CARD_ACCOUNT, 999);
         mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
                 .with(admin())).andExpect(status().isOk());
         assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues())
-                .filteredOn(i -> i.merchantId().equals(merchant))
+                .filteredOn(i -> merchant.equals(i.merchantId()))
                 .extracting(i -> i.kind() + " " + i.product() + " " + i.expected() + " " + i.actual())
                 .containsExactly("BALANCE_MISMATCH MERCHANT_CARD 1000 999");
     }
@@ -437,6 +438,114 @@ class CardMoneyIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.balance").value(0))
                 .andExpect(jsonPath("$.owed").value(0));
         assertThat(refund).isNotBlank();
+    }
+
+    @Test
+    void aSettlementIsAJournalEntryAndWhatDoesNotMatchIsReported() throws Exception {
+        TestMerchant shop = cardMerchant();
+        UUID merchant = UUID.fromString(shop.id());
+        String ref1 = providerRef(liveCardPayment(merchant, 20_000));
+        String ref2 = providerRef(liveCardPayment(merchant, 10_000));
+        // Paid five days ago and in no settlement: late.
+        UUID late = liveCardPayment(merchant, 7_000);
+        jdbc.sql("update payments set completed_at = now() - interval '5 days' where id = :id").param("id", late).update();
+        String settlementId = "FLW-SET-" + UUID.randomUUID();
+        String lines = "[{\"reference\":\"" + ref1 + "\",\"processorTransactionId\":\"9001\",\"amount\":20000,\"fee\":960},"
+                + "{\"reference\":\"" + ref2 + "\",\"amount\":10000,\"fee\":480},"
+                + "{\"reference\":\"not-ours\",\"amount\":500,\"fee\":24}]";
+
+        // The net must be what the lines and deductions come to: 30,500 - 1,464 fees - 3,000 refunds = 26,036.
+        mvc.perform(post("/api/admin/card-settlements").with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"processorSettlementId\":\"" + settlementId + "\",\"settledOn\":\"" + TODAY
+                                + "\",\"lines\":" + lines + ",\"refunds\":3000,\"net\":26000}"))
+                .andExpect(status().isBadRequest());
+        String body = "{\"processorSettlementId\":\"" + settlementId + "\",\"settledOn\":\"" + TODAY + "\",\"lines\":"
+                + lines + ",\"refunds\":3000,\"net\":26036,\"bankReference\":\"STB-IN-77\",\"unsettledBalance\":1000}";
+        String id = parse(mvc.perform(post("/api/admin/card-settlements").with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.gross").value(30_500))
+                .andExpect(jsonPath("$.processorFees").value(1_464))
+                .andExpect(jsonPath("$.lineCount").value(3))
+                .andExpect(jsonPath("$.unmatchedLines").value(1))
+                .andExpect(jsonPath("$.journalStatus").value("PENDING"))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        mvc.perform(post("/api/admin/card-settlements").with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isConflict());
+        String reference = parse(mvc.perform(MockMvcRequestBuilders.get("/api/admin/card-settlements/{id}", id)
+                        .with(admin()))
+                .andExpect(jsonPath("$.lines[0].paymentId").isString())
+                .andExpect(jsonPath("$.lines[2].paymentId").doesNotExist())
+                .andReturn().getResponse().getContentAsString()).at("/journalReference").asString();
+
+        // The journal entry: Dr 1200 26,036 and Dr 5120 1,464, Cr 1120 27,500, with its reference as the
+        // Idempotency-Key. The first answer is lost; the retry finds it in Fineract and does not send it again.
+        var catalog = setup.catalog().orElseThrow();
+        fineract.stubFor(WireMock.post(urlEqualTo("/api/v1/journalentries"))
+                .willReturn(WireMock.aResponse().withStatus(503)));
+        postingJob.runOnce();
+        fineract.verify(postRequestedFor(urlEqualTo("/api/v1/journalentries"))
+                .withHeader("Idempotency-Key", equalTo(reference))
+                .withRequestBody(matchingJsonPath("$.referenceNumber", equalTo(reference)))
+                .withRequestBody(matchingJsonPath("$.officeId", equalTo("1")))
+                .withRequestBody(matchingJsonPath("$.debits[?(@.glAccountId == "
+                        + catalog.glAccount(GlAccount.SETTLEMENT_BANK) + ")].amount", equalTo("26036")))
+                .withRequestBody(matchingJsonPath("$.debits[?(@.glAccountId == "
+                        + catalog.glAccount(GlAccount.CARD_PROCESSOR_CHARGES) + ")].amount", equalTo("1464")))
+                .withRequestBody(matchingJsonPath("$.credits[0].glAccountId",
+                        equalTo(String.valueOf(catalog.glAccount(GlAccount.CARD_PROCESSOR_RECEIVABLE)))))
+                .withRequestBody(matchingJsonPath("$.credits[0].amount", equalTo("27500"))));
+        fineract.stubFor(get(WireMock.urlPathEqualTo("/api/v1/journalentries"))
+                .withQueryParam("manualEntriesOnly", equalTo("true"))
+                .willReturn(okJson("{\"totalFilteredRecords\":1,\"pageItems\":[{\"id\":1,\"transactionId\":\"tx-fs-1\","
+                        + "\"referenceNumber\":\"" + reference + "\",\"reversed\":false}]}")));
+        jdbc.sql("update journal_postings set next_attempt_at = now() where reference = :r").param("r", reference)
+                .update();
+        fineract.resetRequests();
+        postingJob.runOnce();
+        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/journalentries")));
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/journal-postings").param("status", "POSTED").with(admin()))
+                .andExpect(jsonPath("$.items[?(@.reference == '" + reference + "')].fineractTransactionId")
+                        .value("tx-fs-1"));
+
+        // The check finds it in Fineract as sent; then, changed by hand, it is reported (with no merchant account).
+        stubJournalLines("tx-fs-1", 26_036);
+        mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", TODAY.toString()).with(admin()))
+                .andExpect(status().isOk());
+        assertThat(checks.forDate(TODAY).orElseThrow().issues()).noneMatch(i -> reference.equals(i.bookingKey()));
+        jdbc.sql("update journal_postings set verified_at = null where reference = :r").param("r", reference).update();
+        stubJournalLines("tx-fs-1", 26_000);
+        mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", TODAY.toString()).with(admin()))
+                .andExpect(status().isOk());
+        assertThat(checks.forDate(TODAY).orElseThrow().issues()).filteredOn(i -> reference.equals(i.bookingKey()))
+                .extracting(i -> i.kind() + " " + i.merchantId() + " " + i.expected())
+                .containsExactly("AMOUNT_MISMATCH null 27500");
+
+        // The report: the line that is not ours, the late payment, and Flutterwave's last word on what it holds.
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/reconciliation/report").param("date", TODAY.toString())
+                        .with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cards.settlementLines[?(@.reference == 'not-ours')].problem")
+                        .value("NO_SUCH_PAYMENT"))
+                .andExpect(jsonPath("$.cards.unsettled[?(@.paymentId == '" + late + "')].amount").value(7_000))
+                .andExpect(jsonPath("$.cards.processorBalance.processorReported").value(1_000))
+                .andExpect(jsonPath("$.cards.processorBalance.reportedOn").value(TODAY.toString()));
+    }
+
+    private void stubJournalLines(String transactionId, long bank) {
+        long fees = 27_500 - bank;
+        fineract.stubFor(get(WireMock.urlPathEqualTo("/api/v1/journalentries"))
+                .withQueryParam("transactionId", equalTo(transactionId))
+                .willReturn(okJson("{\"pageItems\":["
+                        + "{\"glAccountCode\":\"1200\",\"entryType\":{\"value\":\"DEBIT\"},\"amount\":" + bank + ",\"reversed\":false},"
+                        + "{\"glAccountCode\":\"5120\",\"entryType\":{\"value\":\"DEBIT\"},\"amount\":" + fees + ",\"reversed\":false},"
+                        + "{\"glAccountCode\":\"1120\",\"entryType\":{\"value\":\"CREDIT\"},\"amount\":27500,\"reversed\":false}]}")));
+    }
+
+    private String providerRef(UUID paymentId) {
+        return jdbc.sql("select provider_ref from payments where id = :id").param("id", paymentId)
+                .query(String.class).single();
     }
 
     @Test

@@ -83,7 +83,7 @@ public class AccountingCheckResults {
                         values (:run, :kind, :m, :product, :key, :expected, :actual, :detail)
                         """)
                 .param("run", runId).param("kind", kind.name()).param("m", merchantId)
-                .param("product", product.name()).param("key", bookingKey)
+                .param("product", product == null ? null : product.name()).param("key", bookingKey)
                 .param("expected", expected).param("actual", actual)
                 .param("detail", detail.length() <= MAX_DETAIL ? detail : detail.substring(0, MAX_DETAIL))
                 .update();
@@ -122,7 +122,8 @@ public class AccountingCheckResults {
         return jdbc.sql("select * from accounting_check_issues where run_id = :r order by id limit " + MAX_LISTED)
                 .param("r", runId)
                 .query((rs, n) -> new CheckIssue(IssueKind.valueOf(rs.getString("kind")),
-                        rs.getObject("merchant_id", UUID.class), SavingsProduct.valueOf(rs.getString("product")),
+                        rs.getObject("merchant_id", UUID.class),
+                        rs.getString("product") == null ? null : SavingsProduct.valueOf(rs.getString("product")),
                         rs.getString("booking_key"), (Long) rs.getObject("expected"), (Long) rs.getObject("actual"),
                         rs.getString("detail")))
                 .list();

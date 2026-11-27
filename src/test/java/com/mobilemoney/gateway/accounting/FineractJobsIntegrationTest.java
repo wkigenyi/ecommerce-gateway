@@ -473,7 +473,7 @@ class FineractJobsIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.finishedAt").isString())
                 .andExpect(jsonPath("$.error").doesNotExist());
         var issues = checks.forDate(CLOSED_DAY).orElseThrow().issues().stream()
-                .filter(i -> i.merchantId().equals(merchant)).toList();
+                .filter(i -> merchant.equals(i.merchantId())).toList();
         assertThat(issues).extracting(i -> i.kind() + " " + i.bookingKey() + " " + i.expected() + " " + i.actual())
                 .containsExactlyInAnyOrder(
                         "TOTALS_MISMATCH " + keyA + " null null",
@@ -505,7 +505,7 @@ class FineractJobsIntegrationTest extends IntegrationTest {
                         .header("Authorization", "Bearer test-ui-token").header("X-UI-User", newUser(UserRole.ADMIN, null)))
                 .andExpect(status().isOk());
         assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues())
-                .noneMatch(i -> i.merchantId().equals(merchant));
+                .noneMatch(i -> merchant.equals(i.merchantId()));
         assertThat(checks.unverified(5000)).noneMatch(x -> x.merchantId().equals(merchant));
     }
 
@@ -558,7 +558,7 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
                         .with(admin()))
                 .andExpect(status().isOk());
-        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> merchant.equals(i.merchantId()));
         assertThat(checks.unverified(5000)).noneMatch(b -> b.id() == id);
     }
 
@@ -667,7 +667,7 @@ class FineractJobsIntegrationTest extends IntegrationTest {
                         + "\"entryType\":\"CREDIT\",\"amount\":123711.000000,\"reversed\":false}")));
         mvc.perform(post("/api/admin/reconciliation/accounting-check").param("date", CLOSED_DAY.toString())
                 .with(admin())).andExpect(status().isOk());
-        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> i.merchantId().equals(merchant));
+        assertThat(checks.forDate(CLOSED_DAY).orElseThrow().issues()).noneMatch(i -> merchant.equals(i.merchantId()));
 
         // The merchant sees its payout, with the account number masked.
         String user = newUser(UserRole.MERCHANT, merchant);
