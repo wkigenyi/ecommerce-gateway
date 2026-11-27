@@ -202,6 +202,12 @@ gateway:
     return-check-interval: ${CARD_RETURN_CHECK_INTERVAL:10s}
     # The shared secret the mock card processor sends with its notifications (header X-Mock-Card-Secret).
     mock-notification-secret: ${MOCK_CARD_NOTIFICATION_SECRET:mock-card-notification-secret}
+    # Card money is held before it is paid out (docs/accounting-design.md 10.7). Placeholders until go-live; admins
+    # can set them per merchant. Holdback: the card money of the last this many days (today included, at least 1).
+    holdback-days: ${CARD_HOLDBACK_DAYS:2}
+    # Reserve: this share (basis points, 1000 = 10%) of the card money of the last reserve-days days.
+    reserve-bps: ${CARD_RESERVE_BPS:1000}
+    reserve-days: ${CARD_RESERVE_DAYS:120}
   security:
     max-failed-logins: ${MAX_FAILED_LOGINS:5}
     lockout-duration: ${LOGIN_LOCKOUT_DURATION:15m}

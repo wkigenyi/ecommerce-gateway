@@ -84,6 +84,8 @@ public class ProviderSelector {
                         blank(a.callbackHashKey()) ? null : a.callbackHashKey());
             }
             case MOCK -> new ProviderCredentials.None(ProviderCode.MOCK);
+            case FLUTTERWAVE -> throw new ApiException(ErrorCode.PROVIDER_UNAVAILABLE,
+                    "FLUTTERWAVE is a card processor, not a mobile money network");
         };
     }
 

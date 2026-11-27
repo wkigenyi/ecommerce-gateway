@@ -105,10 +105,8 @@ public class AccountingCheck {
     /** Returns whether the booking passed. */
     private boolean checkBooking(long runId, AccountingBookings.Booking b, MerchantAccounts.Row account) {
         boolean ok = true;
-        // Invoice payments and payouts have no payments behind them.
-        Optional<String> totals = b.kind() == AccountingEntries.Kind.INVOICE_PAYMENT
-                || b.kind() == AccountingEntries.Kind.PAYOUT ? Optional.empty()
-                : results.totalsDifference(b.id());
+        // Invoice payments, payouts, card releases and covers have no payments behind them.
+        Optional<String> totals = b.kind().ofEntries() ? results.totalsDifference(b.id()) : Optional.empty();
         if (totals.isPresent()) {
             results.addIssue(runId, IssueKind.TOTALS_MISMATCH, b.merchantId(), b.product(), b.key(), null, null,
                     totals.get());
@@ -121,7 +119,7 @@ public class AccountingCheck {
         }
         boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
         // A fee-only booking has no deposit: its transaction id is the last fee payment (VAT when there is VAT).
-        long expected = b.kind() == AccountingEntries.Kind.PAYOUT ? -b.amount()
+        long expected = b.kind().withdrawal() ? -b.amount()
                 : deposit ? b.amount() : -(b.vat() > 0 ? b.vat() : b.fee());
         Optional<FineractAccounts.Transaction> tx = deposit
                 ? fineract.byExternalId(account.fineractAccountId(), b.key())

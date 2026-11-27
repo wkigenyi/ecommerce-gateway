@@ -655,19 +655,11 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("CHECKOUT_UNAVAILABLE"));
         assertThat(paymentCount(idOf(session))).isZero();
 
-        // ...the payment cannot be built...
+        // ...and the payment cannot be built. (The table no longer refuses a LIVE card payment: card money has its
+        // books since V18. Only the code does, until there is a real card processor.)
         assertThatThrownBy(() -> Payment.createCard(new Payment.NewCardPayment(UUID.fromString(merchant.id()),
                 ApiEnvironment.LIVE, AccountMode.AGGREGATOR, ProviderCode.MOCK, false, 1000, "UGX", "ref", "key",
                 "hash", null, null, null), Instant.now())).isInstanceOf(IllegalStateException.class);
-
-        // ...and the table would not hold it.
-        JsonNode test = newSession(merchant, body(1000, "l3"));
-        String paymentId = paymentIdOf(merchant, idOf(test), startCard(tokenOf(test)));
-        assertThatThrownBy(() -> jdbc.update("update payments set environment = 'LIVE' where id = ?::uuid",
-                paymentId)).isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("ck_payments_card_test_only");
-        assertThat(jdbc.queryForObject("select count(*) from payments where method = 'CARD' "
-                + "and environment <> 'TEST'", Integer.class)).isZero();
     }
 
     @Test

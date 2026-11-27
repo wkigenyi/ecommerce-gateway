@@ -68,7 +68,8 @@ public class AccountingBookings {
     public int closeDays(LocalDate before) {
         List<Group> groups = jdbc.sql("""
                         select merchant_id, product, kind,
-                               case when kind = 'AGGREGATOR_PAYMENT' then provider else '' end as channel,
+                               case when kind in ('AGGREGATOR_PAYMENT', 'CARD_PAYMENT') then provider else '' end
+                                   as channel,
                                value_date, currency
                         from accounting_entries
                         where booking_id is null and value_date < :before
@@ -107,7 +108,8 @@ public class AccountingBookings {
             jdbc.sql("""
                             update accounting_entries set booking_id = :id
                             where booking_id is null and merchant_id = :m and product = :product and kind = :kind
-                              and (case when kind = 'AGGREGATOR_PAYMENT' then provider else '' end) = :channel
+                              and (case when kind in ('AGGREGATOR_PAYMENT', 'CARD_PAYMENT') then provider else '' end)
+                                  = :channel
                               and value_date = :day and currency = :currency
                             """)
                     .param("id", id).param("m", g.merchantId()).param("product", g.product())
@@ -174,14 +176,68 @@ public class AccountingBookings {
     }
 
     /**
-     * The booking's key: {@code <yyyymmdd>-<S|B><M|A|F><seq>-<merchant id, base64url>}, e.g.
-     * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Short because
-     * Fineract keeps an {@code Idempotency-Key} (this key plus a step such as {@code :deposit}) in 50 characters.
+     * Queues a card release (card account to settlement account, {@code rl-<yyyymmdd>-<merchant>}) or a cover (the
+     * other way, {@code cv-...}): a withdrawal, then a deposit of the same amount that is only sent once the
+     * withdrawal is POSTED (Fineract does not roll back a withdrawal in a batch, so they cannot be one). At most one
+     * of each per merchant and day; returns the withdrawal's id, or empty when there already is one for the day.
+     */
+    @Transactional
+    public Optional<Long> queueCardTransfer(UUID merchantId, boolean release, long amount, String currency,
+                                            LocalDate day) {
+        String key = (release ? "rl-" : "cv-") + KEY_DATE.format(day) + "-" + base64(merchantId);
+        SavingsProduct from = release ? SavingsProduct.MERCHANT_CARD : SavingsProduct.MERCHANT_SETTLEMENT;
+        SavingsProduct to = release ? SavingsProduct.MERCHANT_SETTLEMENT : SavingsProduct.MERCHANT_CARD;
+        Kind out = release ? Kind.CARD_RELEASE : Kind.CARD_COVER;
+        Kind in = release ? Kind.CARD_RELEASE_IN : Kind.CARD_COVER_IN;
+        Timestamp now = Timestamp.from(clock.instant());
+        Long outId = jdbc.sql("""
+                        insert into accounting_bookings (booking_key, kind, merchant_id, product, value_date, seq,
+                                                         payment_count, amount, fee, vat, currency, status,
+                                                         next_attempt_at, created_at, channel, receipt)
+                        values (:key, :kind, :m, :product, :day, 1, 0, :amount, 0, 0, :currency, 'PENDING', :now,
+                                :now, 'CARD_RELEASE', :receipt)
+                        on conflict (booking_key) do nothing
+                        returning id
+                        """)
+                .param("key", key).param("kind", out.name()).param("m", merchantId).param("product", from.name())
+                .param("day", Date.valueOf(day)).param("amount", amount).param("currency", currency)
+                .param("now", now).param("receipt", release ? "Card release" : "Card cover")
+                .query(Long.class).optional().orElse(null);
+        if (outId == null) {
+            return Optional.empty();
+        }
+        jdbc.sql("""
+                        insert into accounting_bookings (booking_key, kind, merchant_id, product, value_date, seq,
+                                                         payment_count, amount, fee, vat, currency, status,
+                                                         next_attempt_at, created_at, channel, receipt,
+                                                         after_booking_id)
+                        values (:key, :kind, :m, :product, :day, 1, 0, :amount, 0, 0, :currency, 'PENDING', :now,
+                                :now, 'CARD_RELEASE', :receipt, :after)
+                        """)
+                .param("key", key + "-in").param("kind", in.name()).param("m", merchantId)
+                .param("product", to.name()).param("day", Date.valueOf(day)).param("amount", amount)
+                .param("currency", currency).param("now", now)
+                .param("receipt", release ? "Card release" : "Card cover").param("after", outId)
+                .update();
+        log.info("Queued {} of {} for merchant {}", key, amount, merchantId);
+        return Optional.of(outId);
+    }
+
+    /**
+     * The booking's key: {@code <yyyymmdd>-<S|B|C><M|A|W|F><seq>-<merchant id, base64url>}, e.g.
+     * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Product: settlement,
+     * billing or card. Provider: MTN, Airtel, Flutterwave (W, since F is fee-only). Short because Fineract keeps an
+     * {@code Idempotency-Key} (this key plus a step such as {@code :deposit}) in 50 characters.
      */
     public static String key(UUID merchantId, SavingsProduct product, String provider, LocalDate day, int seq) {
-        return KEY_DATE.format(day) + "-" + (product == SavingsProduct.MERCHANT_SETTLEMENT ? "S" : "B")
-                + (provider == null || provider.isEmpty() ? "F" : provider.substring(0, 1)) + seq + "-"
-                + base64(merchantId);
+        String p = switch (product) {
+            case MERCHANT_SETTLEMENT -> "S";
+            case MERCHANT_BILLING -> "B";
+            case MERCHANT_CARD -> "C";
+        };
+        String channel = provider == null || provider.isEmpty() ? "F"
+                : provider.equals(ProviderCode.FLUTTERWAVE.name()) ? "W" : provider.substring(0, 1);
+        return KEY_DATE.format(day) + "-" + p + channel + seq + "-" + base64(merchantId);
     }
 
     private static String base64(UUID id) {
@@ -199,6 +255,10 @@ public class AccountingBookings {
                           and not exists (select 1 from accounting_bookings o
                                           where o.merchant_id = b.merchant_id and o.product = b.product
                                             and o.status = 'PENDING' and o.id < b.id and o.next_attempt_at > :now)
+                          -- the deposit half of a release or cover: only once its withdrawal is in Fineract
+                          and (b.after_booking_id is null
+                               or exists (select 1 from accounting_bookings w
+                                          where w.id = b.after_booking_id and w.status = 'POSTED'))
                         order by b.id limit :limit
                         """)
                 .param("now", Timestamp.from(clock.instant()))

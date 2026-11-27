@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mobilemoney.gateway.accounting.CardReleases;
 import com.mobilemoney.gateway.accounting.MerchantAccounts;
 import com.mobilemoney.gateway.accounting.MerchantBalances;
 import com.mobilemoney.gateway.accounting.MerchantBalances.AccountBalance;
@@ -48,9 +49,12 @@ class UiBalancesController {
     private final MerchantAccounts accounts;
     private final MerchantService merchants;
     private final ObjectProvider<FineractAccounts> fineract;
+    private final CardReleases cardReleases;
 
     UiBalancesController(MerchantBalances balances, MerchantStatements statements, MerchantAccounts accounts,
-                         MerchantService merchants, ObjectProvider<FineractAccounts> fineract) {
+                         MerchantService merchants, ObjectProvider<FineractAccounts> fineract,
+                         CardReleases cardReleases) {
+        this.cardReleases = cardReleases;
         this.balances = balances;
         this.statements = statements;
         this.accounts = accounts;
@@ -62,6 +66,15 @@ class UiBalancesController {
     BalancesView adminBalances(@PathVariable UUID id) {
         merchants.get(id); // 404 for unknown merchants
         return new BalancesView(balances.forMerchant(id));
+    }
+
+    /**
+     * The merchant's own card money: what is held, the holdback and reserve, and the latest releases. The terms are
+     * shown, as they say when money becomes available.
+     */
+    @GetMapping("/portal/card-money")
+    CardReleases.Summary portalCardMoney(@AuthenticationPrincipal AppUserDetails user) {
+        return cardReleases.summary(user.merchantId(), cardReleases.today());
     }
 
     @GetMapping("/portal/balances")

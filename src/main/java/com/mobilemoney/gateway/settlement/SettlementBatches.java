@@ -122,7 +122,9 @@ public class SettlementBatches {
         Long value = jdbc.sql("""
                         select coalesce(a.fineract_balance, 0)
                                - coalesce((select sum(b.amount) from accounting_bookings b
-                                           where b.merchant_id = a.merchant_id and b.kind = 'PAYOUT'
+                                           -- payouts, and covers of an overdrawn card account, not in the
+                                           -- balance read yet; released card money only counts once it is
+                                           where b.merchant_id = a.merchant_id and b.kind in ('PAYOUT', 'CARD_COVER')
                                              and (b.status <> 'POSTED' or a.balance_synced_at is null
                                                   or b.posted_at > a.balance_synced_at)), 0)
                                - coalesce((select sum(l.amount) from payout_lines l

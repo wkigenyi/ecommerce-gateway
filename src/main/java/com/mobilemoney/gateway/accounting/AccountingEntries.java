@@ -40,9 +40,9 @@ import com.mobilemoney.gateway.provider.ProviderCode;
  *   <li>AGGREGATOR: the gross amount into the merchant's settlement account, less fee and VAT;</li>
  *   <li>DIRECT: fee and VAT charged to the merchant's billing account (nothing recorded when both are 0).</li>
  * </ul>
- * Card payments get their card fee fixed the same way (the card plan, deducted from the card money), but no entry
- * yet: card money is booked in a later phase (docs/accounting-design.md section 10), and until then a card payment
- * can only be a TEST payment.
+ * Card payments get their card fee fixed the same way (the card plan), and a LIVE one is recorded as a
+ * {@code CARD_PAYMENT} entry: the gross amount into the merchant's card account, less fee and VAT, whatever the
+ * merchant's mode (card money is always aggregated, docs/accounting-design.md section 10).
  *
  * <p>Entries are not sent one by one: once their day is over, {@link AccountingBookings#closeDays} groups them into
  * one booking per merchant account, provider and day, which {@link AccountingPostingJob} sends.
@@ -54,9 +54,23 @@ public class AccountingEntries {
 
     /**
      * {@code INVOICE_PAYMENT} and {@code PAYOUT} are only ever bookings: money a DIRECT merchant paid towards its
-     * fees, and money paid out to an AGGREGATOR merchant.
+     * fees, and money paid out to an AGGREGATOR merchant. So are the two halves of a card release (out of the card
+     * account, into the settlement account) and of a cover (the other way).
      */
-    public enum Kind { AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE, INVOICE_PAYMENT, PAYOUT }
+    public enum Kind {
+        AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE, INVOICE_PAYMENT, PAYOUT, CARD_PAYMENT,
+        CARD_RELEASE, CARD_RELEASE_IN, CARD_COVER, CARD_COVER_IN;
+
+        /** Takes money out of its account (a withdrawal in Fineract). */
+        public boolean withdrawal() {
+            return this == PAYOUT || this == CARD_RELEASE || this == CARD_COVER;
+        }
+
+        /** A booking of payments' entries (the others have no entries behind them). */
+        public boolean ofEntries() {
+            return this == AGGREGATOR_PAYMENT || this == DIRECT_PAYMENT_FEE || this == CARD_PAYMENT;
+        }
+    }
 
     public record Entry(long id, Kind kind, UUID merchantId, SavingsProduct product, UUID paymentId,
                         ProviderCode provider, String providerRef, long amount, long fee, long vat, String currency,
@@ -87,10 +101,8 @@ public class AccountingEntries {
         if (p.getMethod() == PaymentMethod.CARD) {
             FeePlans.Fee fee = fees.cardFeeFor(p.getMerchantId(), p.getAmount());
             p.recordFee(fee.fee(), fee.vat());
-            // Card money is not booked yet (phase I). Card payments are TEST only until it is
-            // (CardPaymentService, ck_payments_card_test_only), so nothing real is skipped.
-            if (p.getEnvironment() == ApiEnvironment.LIVE) {
-                log.error("LIVE card payment {} succeeded, but card money cannot be booked yet", p.getId());
+            if (p.getEnvironment() == ApiEnvironment.LIVE && !p.isSimulated()) {
+                record(p, Kind.CARD_PAYMENT, SavingsProduct.MERCHANT_CARD, p.getAmount(), fee, event);
             }
             return;
         }
@@ -103,6 +115,12 @@ public class AccountingEntries {
         if (!aggregator && fee.fee() == 0 && fee.vat() == 0) {
             return;
         }
+        record(p, aggregator ? Kind.AGGREGATOR_PAYMENT : Kind.DIRECT_PAYMENT_FEE,
+                SavingsProduct.forMode(p.getAccountMode()), aggregator ? p.getAmount() : 0, fee, event);
+    }
+
+    private void record(Payment p, Kind kind, SavingsProduct product, long amount, FeePlans.Fee fee,
+                        PaymentFinalized event) {
         Instant moved = event.finalizedAt() == null ? clock.instant() : event.finalizedAt();
         LocalDate valueDate = moved.atZone(tenantZone(props)).toLocalDate();
         jdbc.sql("""
@@ -112,13 +130,13 @@ public class AccountingEntries {
                                 :currency, :valueDate, :now)
                         on conflict (payment_id) do nothing
                         """)
-                .param("kind", (aggregator ? Kind.AGGREGATOR_PAYMENT : Kind.DIRECT_PAYMENT_FEE).name())
+                .param("kind", kind.name())
                 .param("merchantId", p.getMerchantId())
-                .param("product", SavingsProduct.forMode(p.getAccountMode()).name())
+                .param("product", product.name())
                 .param("paymentId", p.getId())
                 .param("provider", p.getProvider().name())
                 .param("providerRef", p.getProviderRef())
-                .param("amount", aggregator ? p.getAmount() : 0)
+                .param("amount", amount)
                 .param("fee", fee.fee())
                 .param("vat", fee.vat())
                 .param("currency", p.getCurrency())

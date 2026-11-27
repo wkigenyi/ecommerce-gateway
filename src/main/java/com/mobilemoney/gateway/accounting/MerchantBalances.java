@@ -66,14 +66,19 @@ public class MerchantBalances {
                             left join accts a on a.product = en.product
                             where en.merchant_id = :m
                             union all
-                            -- money a merchant paid towards its fees (in), and payouts (out, as a debit)
-                            select ip.product, case when ip.kind = 'PAYOUT' then 0 else ip.amount end,
-                                   case when ip.kind = 'PAYOUT' then ip.amount else 0 end, 0, ip.currency,
+                            -- money a merchant paid towards its fees (in), payouts (out, as a debit), and card
+                            -- money moving between the card and settlement accounts (out of one, into the other)
+                            select ip.product, case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER') then 0
+                                                    else ip.amount end,
+                                   case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER') then ip.amount
+                                        else 0 end, 0, ip.currency,
                                    (ip.status <> 'POSTED' or a.balance_synced_at is null
                                     or ip.posted_at > a.balance_synced_at) as pending
                             from accounting_bookings ip
                             left join accts a on a.product = ip.product
-                            where ip.merchant_id = :m and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT')
+                            where ip.merchant_id = :m
+                              and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT', 'CARD_RELEASE', 'CARD_RELEASE_IN',
+                                              'CARD_COVER', 'CARD_COVER_IN')
                         )
                         select p.product, a.status, a.fineract_account_no, a.fineract_balance, a.balance_synced_at,
                                coalesce(sum(e.amount - e.fee - e.vat) filter (where e.pending), 0) as pending,

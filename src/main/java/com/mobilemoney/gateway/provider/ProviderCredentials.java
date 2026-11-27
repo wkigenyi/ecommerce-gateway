@@ -40,6 +40,8 @@ public sealed interface ProviderCredentials {
             case AIRTEL -> new Airtel(required(values, "clientId"), required(values, "clientSecret"),
                     blankToNull(values.get("callbackHashKey")));
             case MOCK -> throw new ApiException(ErrorCode.VALIDATION_FAILED, "MOCK provider takes no credentials");
+            case FLUTTERWAVE -> throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "Card payments use the platform's FLUTTERWAVE account; merchants bring no credentials");
         };
     }
 

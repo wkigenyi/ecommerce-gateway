@@ -66,6 +66,7 @@ public class AccountingPostingJob {
             Duration.ofMinutes(10), Duration.ofMinutes(30), Duration.ofHours(1));
 
     private final AccountingBookings bookings;
+    private final CardReleases cardReleases;
     private final MerchantAccounts accounts;
     private final FineractSetup setup;
     private final FineractPoster poster;
@@ -75,11 +76,12 @@ public class AccountingPostingJob {
     private final Counter posted;
     private Instant nextStaleCheck = Instant.MIN;
 
-    public AccountingPostingJob(AccountingBookings bookings, AccountingEntries entries, MerchantAccounts accounts,
-                                FineractSetup setup, FineractPoster poster, FineractAccounts fineractAccounts,
-                                GatewayProperties props, Clock clock,
+    public AccountingPostingJob(AccountingBookings bookings, CardReleases cardReleases, AccountingEntries entries,
+                                MerchantAccounts accounts, FineractSetup setup, FineractPoster poster,
+                                FineractAccounts fineractAccounts, GatewayProperties props, Clock clock,
                                 MeterRegistry meters) {
         this.bookings = bookings;
+        this.cardReleases = cardReleases;
         this.accounts = accounts;
         this.setup = setup;
         this.poster = poster;
@@ -105,10 +107,16 @@ public class AccountingPostingJob {
         runOnce();
     }
 
-    /** Closes the days that are over, then sends what is due now; returns how many bookings were posted. */
+    /**
+     * Closes the days that are over, queues the day's card releases and covers, then sends what is due now; returns
+     * how many bookings were posted.
+     */
     public int runOnce() {
         ZoneId zone = AccountingEntries.tenantZone(props);
-        bookings.closeDays(clock.instant().minus(CLOSE_GRACE).atZone(zone).toLocalDate());
+        LocalDate closeBefore = clock.instant().minus(CLOSE_GRACE).atZone(zone).toLocalDate();
+        bookings.closeDays(closeBefore);
+        // Once yesterday is closed: a release counts the closed days' card money, so not before.
+        cardReleases.queueDue(closeBefore);
         Optional<FineractCatalog> catalog = setup.catalog();
         if (catalog.isEmpty()) {
             return 0;
@@ -171,11 +179,14 @@ public class AccountingPostingJob {
             boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
             String receipt = b.receipt() != null ? b.receipt()
                     : b.paymentCount() + " payment" + (b.paymentCount() == 1 ? "" : "s");
+            FeeCharge feeCharge = switch (b.kind()) {
+                case AGGREGATOR_PAYMENT -> FeeCharge.COLLECTION_FEE;
+                case CARD_PAYMENT -> FeeCharge.CARD_FEE;
+                default -> FeeCharge.PLATFORM_FEE;
+            };
+            // A withdrawal is always alone in its batch (its fee 0): Fineract does not roll one back (Q9).
             var booking = new FineractPoster.Booking(b.key(), account.fineractAccountId(), deposit ? b.amount() : 0,
-                    deposit ? channel(b) : null, receipt,
-                    b.kind() == AccountingEntries.Kind.AGGREGATOR_PAYMENT ? FeeCharge.COLLECTION_FEE
-                            : FeeCharge.PLATFORM_FEE, b.fee(), b.vat(), date,
-                    b.kind() == AccountingEntries.Kind.PAYOUT);
+                    deposit ? channel(b) : null, receipt, feeCharge, b.fee(), b.vat(), date, b.kind().withdrawal());
             Long tx = poster.post(booking, catalog);
             bookings.markPosted(b.id(), tx);
             posted.increment();
@@ -201,6 +212,7 @@ public class AccountingPostingJob {
         return switch (b.provider()) {
             case MTN -> PaymentChannel.MTN_COLLECTION;
             case AIRTEL -> PaymentChannel.AIRTEL_COLLECTION;
+            case FLUTTERWAVE -> PaymentChannel.FLUTTERWAVE_CARD;
             default -> throw new IllegalStateException("No Fineract payment type for provider " + b.provider());
         };
     }

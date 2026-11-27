@@ -113,14 +113,23 @@ the gateway never accepts, stores or logs a card number, expiry or security code
 digits the processor reports. Only a **mock card processor** exists so far (`provider/card/mock`), behind the
 `CardProcessor` adapter interface a real one will implement.
 
-- **TEST keys only.** The books for card money (fee rates per method, the processor settling days later,
-  chargebacks, a payout holdback) are not built, so a card payment cannot be a LIVE one: session creation and
-  `CardPaymentService` refuse it, `Payment.createCard` refuses it, and so does a check constraint on `payments`
-  (`ck_payments_card_test_only`, V13). A card payment gets its card fee fixed when it succeeds (the merchant's
-  card plan: `/api/admin/merchants/{id}/fee-plan/card`, default `CARD_FEE_BPS` 550 = 5.5%), but no accounting
-  entry yet. Card money is always aggregated, whatever the merchant's mode (docs/accounting-design.md, section
-  10): every card payment is `AGGREGATOR`, uses the platform's processor account, and turning cards on queues the
-  merchant's `MERCHANT_CARD` account (and `MERCHANT_SETTLEMENT` if it has none).
+- **TEST keys only**, until the Flutterwave adapter exists: session creation, `CardPaymentService` and
+  `Payment.createCard` refuse LIVE card payments. The books for card money are built (docs/accounting-design.md,
+  section 10; the database no longer refuses them, V18):
+  - Card money is always aggregated, whatever the merchant's mode: every card payment is `AGGREGATOR`, uses the
+    platform's processor account, and turning cards on queues the merchant's `MERCHANT_CARD` account (and
+    `MERCHANT_SETTLEMENT` if it has none).
+  - A card payment gets its card fee when it succeeds (the merchant's card plan:
+    `/api/admin/merchants/{id}/fee-plan/card`, default `CARD_FEE_BPS` 550 = 5.5%). A LIVE one is booked with its
+    day on the card account (key `<yyyymmdd>-CW<seq>-<merchant>`, payment type "Flutterwave card").
+  - Each day, once the day before is closed, the posting job releases what the card account holds beyond the
+    holdback (the last `CARD_HOLDBACK_DAYS` days, default 2) and the reserve (`CARD_RESERVE_BPS`, 10%, of the last
+    `CARD_RESERVE_DAYS`, 120) to the settlement account, where it is paid out as usual. An overdrawn card account is
+    covered from the settlement account instead. Each is a withdrawal and then a deposit, two bookings
+    (`rl-…` / `rl-…-in`, `cv-…`): Fineract does not roll back a withdrawal in a batch.
+  - `GET /api/admin/merchants/{id}/card-money` (and `/api/ui/portal/card-money`): held, holdback, reserve, what
+    the next release would move, and the latest releases. `GET/PUT/DELETE /api/admin/merchants/{id}/card-terms`:
+    the merchant's own holdback and reserve.
 - **Enable cards for a merchant** (off by default):
   `PATCH /api/admin/merchants/{id} {"cardsEnabled": true}`. `{"cardMaxAmount": 200000}` sets the merchant's
   own card limit, separate from `maxAmount` (`0` clears it). The platform's card limits are `CARD_MIN_AMOUNT`

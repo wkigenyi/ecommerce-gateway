@@ -46,7 +46,7 @@ Card payments work end to end today, but only against a mock processor and only 
 **What to build**
 
 1. A real adapter implementing `CardProcessor` (Flutterwave Standard if the recommendation stands): hosted payment, status check by our reference, webhook authentication, credentials for the platform and for direct merchants.
-2. Card accounting in Fineract: fee rates per method, the processor settling days later, chargebacks and a payout holdback. **Designed Nov 27** in `docs/accounting-design.md`, section 10 (draft): a "Merchant card" savings account per merchant, a daily release to the settlement account after a holdback and a rolling reserve, chargebacks that may overdraw it, and Flutterwave's side as journal entries. Delivery phases H to K in section 9; **phase H is done** (Nov 27: Fineract set-up for cards, card fee plans, card accounts, every card payment aggregated; UI brief 0017).
+2. Card accounting in Fineract: fee rates per method, the processor settling days later, chargebacks and a payout holdback. **Designed Nov 27** in `docs/accounting-design.md`, section 10 (draft): a "Merchant card" savings account per merchant, a daily release to the settlement account after a holdback and a rolling reserve, chargebacks that may overdraw it, and Flutterwave's side as journal entries. Delivery phases H to K in section 9; **phases H and I are done** (Nov 27: Fineract set-up for cards, card fee plans, card accounts, every card payment aggregated, UI brief 0017; card day bookings, daily release after the holdback and reserve, cover of an overdrawn card account, card terms, UI brief 0018). Next: J (refunds, disputes) and K (Flutterwave settlements and reconciliation).
 3. Refunds: the interface notes "Refunds will be added here". Needed for chargebacks and for the storefront's paid-twice case.
 4. Lift the TEST-only guards once 1 and 2 are done: session creation, `CardPaymentService`, `Payment.createCard`, and the V13 constraint.
 5. Console: card fee plan and holdback on the merchant page, card lines in statements and reconciliation. Hand over as UI briefs.
@@ -193,7 +193,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0018). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0019). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 

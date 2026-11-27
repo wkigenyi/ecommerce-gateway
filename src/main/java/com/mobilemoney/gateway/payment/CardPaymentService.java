@@ -37,9 +37,9 @@ import com.mobilemoney.gateway.security.MerchantPrincipal;
  * <p>Once created, a card payment is an ordinary payment: {@link PaymentStatusService} applies the processor's
  * results, reconciliation re-checks and expires it, and its webhooks and lookups are the same.
  *
- * <p><b>TEST only.</b> The books for card money (fee rates per method, the processor settling days later,
- * chargebacks, a payout holdback) do not exist yet, so {@link #requireAvailable} refuses every LIVE request.
- * {@link Payment#createCard} and a check constraint on the table refuse them again.
+ * <p><b>TEST only.</b> Card money has its books (docs/accounting-design.md section 10), but there is no real card
+ * processor yet, so {@link #requireAvailable} refuses every LIVE request, and {@link Payment#createCard} refuses
+ * them again. Both go with the Flutterwave adapter.
  */
 @Service
 public class CardPaymentService {

@@ -173,7 +173,8 @@ public class Payment {
                                  String description, String callbackUrl, UUID checkoutSessionId) {}
 
     public static Payment createCard(NewCardPayment n, Instant now) {
-        // The books for card money do not exist yet. V13__card_payments.sql enforces the same in the database.
+        // Card money has its books (V18), but there is no real card processor yet: TEST only until the
+        // Flutterwave adapter exists.
         if (n.environment() != ApiEnvironment.TEST) {
             throw new IllegalStateException("Card payments can only be TEST payments");
         }
