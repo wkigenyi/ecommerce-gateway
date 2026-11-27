@@ -22,6 +22,13 @@ JAVA_HOME="/c/Program Files/Zulu/zulu-25" ./gradlew --no-daemon :fineract-provid
 docker compose --profile fineract up -d     # fineract-db (Postgres 18, :5434) and fineract (:8090)
 ```
 
+To run the gateway in Docker as well, add its profile. It then waits for Fineract to be healthy and reaches it
+at `http://fineract:8080/fineract-provider/api/v1` (set `FINERACT_BASE_URL` in `.env` to point it elsewhere):
+
+```bash
+docker compose --profile app --profile fineract up -d
+```
+
 First start creates the schema and takes a few minutes. Ready when this returns `UP`:
 
 ```bash

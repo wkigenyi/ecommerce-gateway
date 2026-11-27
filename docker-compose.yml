@@ -23,6 +23,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # Only with `--profile fineract`: the gateway then starts once Fineract is up (minutes on a first start).
+      fineract:
+        condition: service_healthy
+        required: false
     env_file:
       - path: .env
         required: false
@@ -31,6 +35,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/momo
       DB_USERNAME: momo
       DB_PASSWORD: momo
+      # In the container "localhost" is the gateway itself, so the dev default (localhost:8090) cannot work here.
+      FINERACT_BASE_URL: ${FINERACT_BASE_URL:-http://fineract:8080/fineract-provider/api/v1}
     ports:
       - "8080:8080"
 
