@@ -176,12 +176,13 @@ public class AccountingPostingJob {
             // payments, e.g. by the backfill, book them on their first day).
             LocalDate opened = account.openedAt().atZone(zone).toLocalDate();
             LocalDate date = b.valueDate().isBefore(opened) ? opened : b.valueDate();
-            boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
+            boolean deposit = !b.kind().feeOnly();
             String receipt = b.receipt() != null ? b.receipt()
                     : b.paymentCount() + " payment" + (b.paymentCount() == 1 ? "" : "s");
             FeeCharge feeCharge = switch (b.kind()) {
                 case AGGREGATOR_PAYMENT -> FeeCharge.COLLECTION_FEE;
                 case CARD_PAYMENT -> FeeCharge.CARD_FEE;
+                case CHARGEBACK_FEE -> FeeCharge.CHARGEBACK_FEE;
                 default -> FeeCharge.PLATFORM_FEE;
             };
             // A withdrawal is always alone in its batch (its fee 0): Fineract does not roll one back (Q9).

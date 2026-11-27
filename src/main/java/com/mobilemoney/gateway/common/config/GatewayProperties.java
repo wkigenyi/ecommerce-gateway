@@ -40,6 +40,8 @@ public record GatewayProperties(
      * @param reserveBps             of the card money of the last {@code reserveDays}, this share (basis points) stays
      *                               as a reserve against chargebacks
      * @param reserveDays            how long the reserve is kept
+     * @param chargebackFee          default chargeback fee (UGX) passed on to the merchant when a dispute is opened;
+     *                               a placeholder for Flutterwave's, which is not published. Set per dispute
      */
     public record Cards(
             @DefaultValue("30m") Duration pendingTimeout,
@@ -49,10 +51,11 @@ public record GatewayProperties(
             @DefaultValue("mock-card-notification-secret") String mockNotificationSecret,
             @DefaultValue("2") int holdbackDays,
             @DefaultValue("1000") int reserveBps,
-            @DefaultValue("120") int reserveDays) {
+            @DefaultValue("120") int reserveDays,
+            @DefaultValue("0") long chargebackFee) {
 
         static final Cards DEFAULTS = new Cards(Duration.ofMinutes(30), 500, 5_000_000, Duration.ofSeconds(10),
-                "mock-card-notification-secret", 2, 1000, 120);
+                "mock-card-notification-secret", 2, 1000, 120, 0);
     }
 
     /** Card settings, with the defaults when none are configured. */

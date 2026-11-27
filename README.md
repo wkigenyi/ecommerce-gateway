@@ -130,6 +130,13 @@ digits the processor reports. Only a **mock card processor** exists so far (`pro
   - `GET /api/admin/merchants/{id}/card-money` (and `/api/ui/portal/card-money`): held, holdback, reserve, what
     the next release would move, and the latest releases. `GET/PUT/DELETE /api/admin/merchants/{id}/card-terms`:
     the merchant's own holdback and reserve.
+  - Refunds and chargebacks are recorded by admins (no Flutterwave API yet), never more than the payment:
+    `POST /api/admin/payments/{id}/refunds`, `POST /api/admin/payments/{id}/disputes` (the amount and the
+    chargeback fee, default `CARD_CHARGEBACK_FEE` 0, leave the card account at once), then
+    `POST /api/admin/disputes/{id}/resolve` (`WON` puts the amount back). What an overdrawn card account still
+    owes after the daily cover can be written off: `POST /api/admin/merchants/{id}/card-write-offs`, approved by
+    another admin (`POST /api/admin/card-write-offs/{id}/approve`), booked as a deposit with payment type "Card
+    write-off" (Dr 5900, Cr 1310). Only LIVE payments are booked.
 - **Enable cards for a merchant** (off by default):
   `PATCH /api/admin/merchants/{id} {"cardsEnabled": true}`. `{"cardMaxAmount": 200000}` sets the merchant's
   own card limit, separate from `maxAmount` (`0` clears it). The platform's card limits are `CARD_MIN_AMOUNT`

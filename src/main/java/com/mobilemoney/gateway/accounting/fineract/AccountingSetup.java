@@ -92,7 +92,13 @@ public final class AccountingSetup {
                 GlAccount.CARD_PROCESSOR_RECEIVABLE),
         /** Card money released from a merchant's card account to its settlement account (and back, to cover). */
         CARD_RELEASE("Card release", "Card money moving between a merchant's card and settlement accounts",
-                GlAccount.CARD_RELEASE_CLEARING);
+                GlAccount.CARD_RELEASE_CLEARING),
+        /**
+         * What an overdrawn card account owes and will not be recovered: a deposit that clears the overdraft
+         * (receivable 1310) against bad debts (5900).
+         */
+        CARD_WRITE_OFF("Card write-off", "Uncollectable card money owed by a merchant, written off",
+                GlAccount.BAD_DEBTS_WRITTEN_OFF);
 
         public final String title;
         public final String description;

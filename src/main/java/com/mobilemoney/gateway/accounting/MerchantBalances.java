@@ -68,17 +68,22 @@ public class MerchantBalances {
                             union all
                             -- money a merchant paid towards its fees (in), payouts (out, as a debit), and card
                             -- money moving between the card and settlement accounts (out of one, into the other)
-                            select ip.product, case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER') then 0
-                                                    else ip.amount end,
-                                   case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER') then ip.amount
-                                        else 0 end, 0, ip.currency,
+                            -- (and refunds, chargebacks with their fees and reversals, write-offs on the card account)
+                            select ip.product,
+                                   case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER', 'CARD_REFUND',
+                                                         'CHARGEBACK', 'CHARGEBACK_FEE') then 0
+                                        else ip.amount end,
+                                   case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER', 'CARD_REFUND',
+                                                         'CHARGEBACK') then ip.amount
+                                        else 0 end + ip.fee + ip.vat, 0, ip.currency,
                                    (ip.status <> 'POSTED' or a.balance_synced_at is null
                                     or ip.posted_at > a.balance_synced_at) as pending
                             from accounting_bookings ip
                             left join accts a on a.product = ip.product
                             where ip.merchant_id = :m
                               and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT', 'CARD_RELEASE', 'CARD_RELEASE_IN',
-                                              'CARD_COVER', 'CARD_COVER_IN')
+                                              'CARD_COVER', 'CARD_COVER_IN', 'CARD_REFUND', 'CHARGEBACK',
+                                              'CHARGEBACK_FEE', 'CHARGEBACK_REVERSAL', 'CARD_WRITE_OFF')
                         )
                         select p.product, a.status, a.fineract_account_no, a.fineract_balance, a.balance_synced_at,
                                coalesce(sum(e.amount - e.fee - e.vat) filter (where e.pending), 0) as pending,

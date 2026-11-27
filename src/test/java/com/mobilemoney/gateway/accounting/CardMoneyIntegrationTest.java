@@ -309,6 +309,159 @@ class CardMoneyIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void refundsAndChargebacksComeOutOfTheCardAccountAndAWriteOffClearsWhatIsLeft() throws Exception {
+        TestMerchant shop = cardMerchant();
+        UUID merchant = UUID.fromString(shop.id());
+        UUID payment = liveCardPayment(merchant, 20_000);
+        var catalog = setup.catalog().orElseThrow();
+        String ui = adminUser();
+
+        // A refund made at Flutterwave: out of the card account, alone in its batch.
+        String refund = parse(mvc.perform(post("/api/admin/payments/{id}/refunds", payment).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":3000,\"reason\":\"Customer returned an item\",\"processorReference\":\"FLW-RF-1\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.booked").value(true))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        // A dispute: 5,000 out at once, and its 500 fee as a booking of its own after it.
+        String won = parse(mvc.perform(post("/api/admin/payments/{id}/disputes", payment).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":5000,\"chargebackFee\":500,\"reason\":\"Not received\","
+                                + "\"processorReference\":\"FLW-CB-1\",\"respondBy\":\"" + TODAY.plusDays(7) + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.chargebackFee").value(500))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        // Never more than the payment: 20,000 less 3,000 refunded and 5,000 disputed leaves 12,000.
+        mvc.perform(post("/api/admin/payments/{id}/refunds", payment).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":12001,\"reason\":\"Too much\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/payments/{id}/card-adjustments", payment).with(admin()))
+                .andExpect(jsonPath("$.remaining").value(12_000))
+                .andExpect(jsonPath("$.refunds.length()").value(1))
+                .andExpect(jsonPath("$.disputes.length()").value(1));
+
+        for (int i = 0; i < 3; i++) {
+            postingJob.runOnce();
+        }
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$.length()", equalTo("1")))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/" + CARD_ACCOUNT + "/transactions?command=withdrawal")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":3000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"receiptNumber\":\"FLW-RF-1\"")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"paymentTypeId\":"
+                        + catalog.paymentType(PaymentChannel.FLUTTERWAVE_CARD) + ","))));
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$.length()", equalTo("1")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":5000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"receiptNumber\":\"FLW-CB-1\""))));
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl", equalTo("savingsaccounts/" + CARD_ACCOUNT + "/charges")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"chargeId\":"
+                        + catalog.charge(FeeCharge.CHARGEBACK_FEE) + ",")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"amount\":500"))));
+
+        // Won: the 5,000 comes back (the fee does not), as a deposit once the chargeback is in Fineract.
+        mvc.perform(post("/api/ui/admin/disputes/{id}/resolve", won)
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", ui)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"WON\",\"note\":\"Proof of delivery\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WON"));
+        mvc.perform(post("/api/admin/disputes/{id}/resolve", won).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"LOST\"}"))
+                .andExpect(status().isConflict());
+        // A won dispute frees its amount again: a second one of 12,000 + 5,000 fits.
+        String lost = parse(mvc.perform(post("/api/admin/payments/{id}/disputes", payment).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":17000,\"reason\":\"Fraud\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.chargebackFee").value(0))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        mvc.perform(post("/api/admin/disputes/{id}/resolve", lost).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"LOST\"}"))
+                .andExpect(jsonPath("$.status").value("LOST"));
+        fineract.resetRequests();
+        for (int i = 0; i < 3; i++) {
+            postingJob.runOnce();
+        }
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/" + CARD_ACCOUNT + "/transactions?command=deposit")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":5000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"externalId\":\"cbr-"))));
+
+        // 3,000 refunded, 500 fee, 17,000 lost: 20,500 out and nothing in (this payment has no entry here),
+        // with nothing in the settlement account to cover it.
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/merchants/{id}/card-money", merchant).with(admin()))
+                .andExpect(jsonPath("$.balance").value(-20_500))
+                .andExpect(jsonPath("$.owed").value(20_500));
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/disputes").param("merchantId", merchant.toString())
+                        .param("status", "OPEN").with(admin()))
+                .andExpect(jsonPath("$.items.length()").value(0));
+        String portalUser = users.create("cm-" + UUID.randomUUID().toString().substring(0, 8), "correct-password",
+                UserRole.MERCHANT, merchant).getId().toString();
+        mvc.perform(MockMvcRequestBuilders.get("/api/ui/portal/disputes")
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", portalUser))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].openedBy").doesNotExist());
+
+        // Written off: never more than is owed, one waiting at a time, and approved by another admin.
+        mvc.perform(post("/api/admin/merchants/{id}/card-write-offs", merchant).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":20501,\"reason\":\"Gone\"}"))
+                .andExpect(status().isConflict());
+        String writeOff = parse(mvc.perform(post("/api/admin/merchants/{id}/card-write-offs", merchant).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":20500,\"reason\":\"Merchant closed, nothing to recover\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        mvc.perform(post("/api/admin/merchants/{id}/card-write-offs", merchant).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1,\"reason\":\"Again\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/admin/card-write-offs/{id}/approve", writeOff).with(admin()))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/ui/admin/card-write-offs/{id}/approve", writeOff)
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", ui))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        fineract.resetRequests();
+        postingJob.runOnce();
+        fineract.verify(postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/" + CARD_ACCOUNT + "/transactions?command=deposit")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":20500")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"paymentTypeId\":"
+                        + catalog.paymentType(PaymentChannel.CARD_WRITE_OFF) + ","))));
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/merchants/{id}/card-money", merchant).with(admin()))
+                .andExpect(jsonPath("$.balance").value(0))
+                .andExpect(jsonPath("$.owed").value(0));
+        assertThat(refund).isNotBlank();
+    }
+
+    @Test
+    void aTestCardPaymentsRefundIsRecordedAndNeverBooked() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = UUID.fromString(shop.id());
+        Payment p = tx.execute(s -> payments.saveAndFlush(Payment.createCard(new Payment.NewCardPayment(merchant,
+                ApiEnvironment.TEST, AccountMode.AGGREGATOR, ProviderCode.MOCK, true, 8_000, "UGX",
+                "test-card-" + UUID.randomUUID(), UUID.randomUUID().toString(), "hash", null, null, null),
+                Instant.now())));
+        // Not paid yet: nothing to refund.
+        mvc.perform(post("/api/admin/payments/{id}/refunds", p.getId()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1000,\"reason\":\"x\"}"))
+                .andExpect(status().isConflict());
+        jdbc.sql("update payments set status = 'SUCCESSFUL', completed_at = now() where id = :id")
+                .param("id", p.getId()).update();
+        mvc.perform(post("/api/admin/payments/{id}/refunds", p.getId()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1000,\"reason\":\"Trying it out\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.booked").value(false));
+        assertThat(jdbc.sql("select count(*) from accounting_bookings where merchant_id = :m").param("m", merchant)
+                .query(Long.class).single()).isZero();
+    }
+
+    @Test
     void adminsSetAMerchantsOwnHoldbackAndReserve() throws Exception {
         TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
 
@@ -367,6 +520,17 @@ class CardMoneyIntegrationTest extends IntegrationTest {
         fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/" + externalId)).willReturn(okJson(
                 "{\"id\":" + id + ",\"accountNo\":\"00000000" + id
                         + "\",\"clientId\":7,\"status\":{\"id\":300,\"value\":\"Active\"}}")));
+    }
+
+    /** A successful LIVE card payment, made by hand: no real card processor exists yet. No entry of its own. */
+    private UUID liveCardPayment(UUID merchant, long amount) {
+        Payment p = tx.execute(s -> payments.saveAndFlush(Payment.createCard(new Payment.NewCardPayment(merchant,
+                ApiEnvironment.TEST, AccountMode.AGGREGATOR, ProviderCode.FLUTTERWAVE, false, amount, "UGX",
+                "live-card-" + UUID.randomUUID(), UUID.randomUUID().toString(), "hash", null, null, null),
+                Instant.now())));
+        jdbc.sql("update payments set environment = 'LIVE', status = 'SUCCESSFUL', completed_at = now() where id = :id")
+                .param("id", p.getId()).update();
+        return p.getId();
     }
 
     /** A card payment's entry, as {@link AccountingEntries} records a LIVE one. */

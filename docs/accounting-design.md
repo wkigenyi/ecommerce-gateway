@@ -306,7 +306,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | G | Payouts and settlement batches (manual recording). **Done** | Payouts screens (brief 0007) |
 | H | Cards: chart additions, payment types, charges and the "Merchant card" product (10.3, 10.4), with the bootstrap adding mappings to existing products; card fee plans; card accounts opened when cards are on. **Done** (V17): card payments are AGGREGATOR and get their card fee; not booked yet | Card fee plan and card account on the merchant page (brief 0017) |
 | I | Cards: card day bookings, release and cover job with holdback and reserve (10.6, 10.7); balances and statements; drop `ck_payments_card_test_only`. **Done** (V18): a release or cover is two bookings, the deposit sent only once its withdrawal is POSTED (`after_booking_id`); statements list card payments, and releases and covers are listed with the card money (not as statement lines, like payouts); the 1950 GL balance check waits for phase K, half-way transfers show as bookings PENDING over 2 hours | Card money (held, reserve, releases), card statement, card terms on merchant settings (brief 0018) |
-| J | Cards: refunds and disputes booked (admin-recorded disputes first); write-off of card receivables | Disputes screen, refund action |
+| J | Cards: refunds and disputes booked (admin-recorded disputes first); write-off of card receivables. **Done** (V19): refunds, disputes (OPEN, then WON / LOST / ACCEPTED) and write-offs recorded by admins; a chargeback fee is its own fee-only booking after the withdrawal; a write-off is a deposit with payment type "Card write-off" mapped to 5900, so Fineract books Dr 5900, Cr 1310 (checked on Fineract 1.16.1: a withdrawal past the balance books the overdrawn part to 1310), approved by a second admin | Refunds and disputes on the payment, disputes page, write-offs (brief 0019) |
 | K | Cards: Flutterwave settlement import, journal entries, the three reconciliation legs (10.9) | Report sections |
 
 Each phase ships on its own and leaves the books consistent.
@@ -401,7 +401,7 @@ day. New booking kinds:
 | **Flutterwave's fee** (from its settlement report, per day) | Journal entry | Dr 5120, Cr 1120 |
 | **Flutterwave settles to our bank** | Journal entry | Dr 1200, Cr 1120 |
 | **Flutterwave's chargeback fee to us** | Journal entry | Dr 5120, Cr 1120 |
-| **Uncollectable card receivable written off** | Journal entry, after approval | Dr 5900, Cr 1310 |
+| **Uncollectable card receivable written off** | Deposit to `card-<m>` (payment type "Card write-off", fund source 5900), after a second admin's approval | Dr 5900, Cr 1310 |
 
 Not posted: card payments that fail or expire, and anything in the TEST environment, as for mobile money.
 

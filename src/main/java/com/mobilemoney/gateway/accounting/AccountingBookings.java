@@ -224,6 +224,38 @@ public class AccountingBookings {
     }
 
     /**
+     * Queues one booking that has no payments behind it (a refund, a chargeback and its fee or reversal, a
+     * write-off), due now. {@code after}: a booking that must be POSTED first, or null. Returns its id.
+     */
+    @Transactional
+    public long queueSingle(String key, Kind kind, UUID merchantId, SavingsProduct product, long amount, long fee,
+                            String currency, PaymentChannel channel, String receipt, LocalDate day, Long after) {
+        Timestamp now = Timestamp.from(clock.instant());
+        long id = jdbc.sql("""
+                        insert into accounting_bookings (booking_key, kind, merchant_id, product, value_date, seq,
+                                                         payment_count, amount, fee, vat, currency, status,
+                                                         next_attempt_at, created_at, channel, receipt,
+                                                         after_booking_id)
+                        values (:key, :kind, :m, :product, :day, 1, 0, :amount, :fee, 0, :currency, 'PENDING', :now,
+                                :now, :channel, :receipt, :after)
+                        returning id
+                        """)
+                .param("key", key).param("kind", kind.name()).param("m", merchantId)
+                .param("product", product.name()).param("day", Date.valueOf(day)).param("amount", amount)
+                .param("fee", fee).param("currency", currency).param("now", now)
+                .param("channel", channel == null ? null : channel.name()).param("receipt", receipt)
+                .param("after", after)
+                .query(Long.class).single();
+        log.info("Queued {} ({}, amount {}, fee {}) for merchant {}", key, kind, amount, fee, merchantId);
+        return id;
+    }
+
+    /** A short key part for an id: base64url of its 16 bytes (22 characters). */
+    public static String shortId(UUID id) {
+        return base64(id);
+    }
+
+    /**
      * The booking's key: {@code <yyyymmdd>-<S|B|C><M|A|W|F><seq>-<merchant id, base64url>}, e.g.
      * {@code 20261121-SM1-AaIC_We3ffKmQqy-WeoY5Q} (settlement, MTN, first booking of the day). Product: settlement,
      * billing or card. Provider: MTN, Airtel, Flutterwave (W, since F is fee-only). Short because Fineract keeps an

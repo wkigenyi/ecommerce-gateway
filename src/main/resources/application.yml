@@ -208,6 +208,9 @@ gateway:
     # Reserve: this share (basis points, 1000 = 10%) of the card money of the last reserve-days days.
     reserve-bps: ${CARD_RESERVE_BPS:1000}
     reserve-days: ${CARD_RESERVE_DAYS:120}
+    # Chargeback fee passed on to the merchant when a dispute is opened (UGX), unless the admin enters another.
+    # Placeholder: Flutterwave's is not published.
+    chargeback-fee: ${CARD_CHARGEBACK_FEE:0}
   security:
     max-failed-logins: ${MAX_FAILED_LOGINS:5}
     lockout-duration: ${LOGIN_LOCKOUT_DURATION:15m}

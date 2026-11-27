@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mobilemoney.gateway.accounting.CardDisputes;
 import com.mobilemoney.gateway.accounting.CardReleases;
 import com.mobilemoney.gateway.accounting.MerchantAccounts;
 import com.mobilemoney.gateway.accounting.MerchantBalances;
@@ -38,6 +39,9 @@ class UiBalancesController {
 
     record BalancesView(List<AccountBalance> accounts) {}
 
+    /** For merchant users: without which admin opened or resolved each. */
+    record DisputesView(List<CardDisputes.Dispute> items) {}
+
     record StatementView(List<MerchantStatements.Line> items, int page, int size, long total,
                          MerchantStatements.Totals totals) {}
 
@@ -50,11 +54,13 @@ class UiBalancesController {
     private final MerchantService merchants;
     private final ObjectProvider<FineractAccounts> fineract;
     private final CardReleases cardReleases;
+    private final CardDisputes cardDisputes;
 
     UiBalancesController(MerchantBalances balances, MerchantStatements statements, MerchantAccounts accounts,
                          MerchantService merchants, ObjectProvider<FineractAccounts> fineract,
-                         CardReleases cardReleases) {
+                         CardReleases cardReleases, CardDisputes cardDisputes) {
         this.cardReleases = cardReleases;
+        this.cardDisputes = cardDisputes;
         this.balances = balances;
         this.statements = statements;
         this.accounts = accounts;
@@ -75,6 +81,16 @@ class UiBalancesController {
     @GetMapping("/portal/card-money")
     CardReleases.Summary portalCardMoney(@AuthenticationPrincipal AppUserDetails user) {
         return cardReleases.summary(user.merchantId(), cardReleases.today());
+    }
+
+    /** The merchant's own disputes (chargebacks), newest first. */
+    @GetMapping("/portal/disputes")
+    DisputesView portalDisputes(@AuthenticationPrincipal AppUserDetails user) {
+        return new DisputesView(cardDisputes.disputes(null, user.merchantId(), 200).stream()
+                .map(d -> new CardDisputes.Dispute(d.id(), d.paymentId(), d.merchantId(), d.merchantReference(),
+                        d.amount(), d.chargebackFee(), d.currency(), d.reason(), d.processorReference(),
+                        d.respondBy(), d.status(), d.note(), d.booked(), null, d.openedAt(), null, d.resolvedAt()))
+                .toList());
     }
 
     @GetMapping("/portal/balances")

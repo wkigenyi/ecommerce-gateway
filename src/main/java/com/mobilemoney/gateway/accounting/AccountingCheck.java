@@ -117,7 +117,7 @@ public class AccountingCheck {
                     "Booking is POSTED but the merchant has no open " + b.product() + " account here");
             return false;
         }
-        boolean deposit = b.kind() != AccountingEntries.Kind.DIRECT_PAYMENT_FEE;
+        boolean deposit = !b.kind().feeOnly();
         // A fee-only booking has no deposit: its transaction id is the last fee payment (VAT when there is VAT).
         long expected = b.kind().withdrawal() ? -b.amount()
                 : deposit ? b.amount() : -(b.vat() > 0 ? b.vat() : b.fee());
