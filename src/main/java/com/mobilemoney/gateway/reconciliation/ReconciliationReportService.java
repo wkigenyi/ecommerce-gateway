@@ -45,14 +45,17 @@ public class ReconciliationReportService {
      *                         that are stuck and days never booked
      * @param cards            card money (live, whatever the day): settlement lines that do not match, payments not
      *                         settled, releases left half-way, journal entries stuck, and the processor's balance
+     * @param statements       MTN and Airtel statements (live): lines that are not our payments, payments missing
+     *                         from a statement of their day, and each wallet's balance
      */
     public record Report(LocalDate date, long totalPayments, List<Totals> totals, List<Issue> overduePending,
                          List<Issue> lateResults, List<Issue> missingAccountingEntries,
                          List<Issue> successfulWithoutProviderTransactionId, Accounting accounting,
-                         CardReconciliation.Cards cards) {
+                         CardReconciliation.Cards cards, StatementReconciliation.Statements statements) {
         public int issueCount() {
             return overduePending.size() + missingAccountingEntries.size()
-                    + successfulWithoutProviderTransactionId.size() + accounting.issueCount() + cards.issueCount();
+                    + successfulWithoutProviderTransactionId.size() + accounting.issueCount() + cards.issueCount()
+                    + statements.issueCount();
         }
     }
 
@@ -89,10 +92,13 @@ public class ReconciliationReportService {
     private final Clock clock;
     private final PlatformSettings settings;
     private final CardReconciliation cardReconciliation;
+    private final StatementReconciliation statementReconciliation;
 
     public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, AccountingCheckResults checks,
-                                       Clock clock, PlatformSettings settings, CardReconciliation cardReconciliation) {
+                                       Clock clock, PlatformSettings settings, CardReconciliation cardReconciliation,
+                                       StatementReconciliation statementReconciliation) {
         this.cardReconciliation = cardReconciliation;
+        this.statementReconciliation = statementReconciliation;
         this.settings = settings;
         this.jdbc = jdbc;
         this.checks = checks;
@@ -153,7 +159,7 @@ public class ReconciliationReportService {
                 .query(ReconciliationReportService::issue).list();
 
         return new Report(date, total, totals, overdue, late, missingCredits, noProviderId, accounting(date),
-                cardReconciliation.now());
+                cardReconciliation.now(), statementReconciliation.now());
     }
 
     private Accounting accounting(LocalDate date) {

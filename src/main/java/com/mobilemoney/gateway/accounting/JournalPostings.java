@@ -30,7 +30,7 @@ import com.mobilemoney.gateway.accounting.fineract.FineractJournal.Side;
 @Service
 public class JournalPostings {
 
-    public enum Kind { CARD_SETTLEMENT }
+    public enum Kind { CARD_SETTLEMENT, PROVIDER_STATEMENT }
 
     public enum Status { PENDING, POSTED, DEAD }
 

@@ -121,6 +121,8 @@ Reconciliation is designed as three-way, and two legs are built. The gateway is 
 4. "Available for payout" should then depend on money having reached the wallet, as the design intends, instead of only on the books.
 5. Console: an upload on the Reconciliation page and two new report sections. Hand over as a UI brief.
 
+**Status (Nov 27):** built (V21, UI brief 0022). Statements are imported as JSON or as the provider's CSV in a configured layout, matched, booked as one journal entry each (fees, transfers out, suspense), and reported; payouts can wait for them (`PAYOUT_REQUIRE_STATEMENT`). Still to do with the providers: collect the real MTN and Airtel export formats and set them in `gateway.statements`; fetching statements by API, if the providers offer it.
+
 **Done when** a day's statement can be loaded and the report shows either no differences or each difference with its amount and reference.
 
 ## Gap 5: EFRIS fiscal invoices and invoice reminders
@@ -195,7 +197,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0022). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0023). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
@@ -227,6 +229,7 @@ Decided Nov 27: these are answered or supplied at go-live. Build against the wor
 | Chart of accounts sign-off | Current codes and names are placeholders; the accountant signs off before go-live | 7; Q1 |
 | Production Fineract (version, URL, tenant, limited service user) | Local Fineract 1.16.1; the connection is already changeable under Settings | 7; Q6 |
 | MTN MoMo and Airtel Money production credentials | Sandbox and UAT | 7 |
+| MTN and Airtel statement export formats (columns, kind words, date format) | Canonical CSV layout; set the real one under `gateway.statements` once collected from the portals; then turn on `PAYOUT_REQUIRE_STATEMENT` | 4 |
 | MTN and Airtel disbursement products, float and fees | MTN Disbursements sandbox; Airtel to follow; fee per payout configurable | 3 |
 | Flutterwave negotiated rate | 4.8% (published rate), configurable per fee plan | 1 |
 | Flutterwave account: test and live secret keys, webhook secret hashes, customer email, webhook URL set on the dashboard, merchant bears the fee, "Disable preferred payment methods" off, UGX card collection and next-day UGX settlement confirmed | Adapter built and tested against a stand-in of the documented v3 API; a sandbox run with test keys before go-live | 1 |

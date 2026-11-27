@@ -1,6 +1,11 @@
 spring:
   application:
     name: mobile-money-gateway
+  servlet:
+    multipart:
+      # Provider statement exports (CSV) are uploaded by admins.
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/momo}
     username: ${DB_USERNAME:momo}
@@ -186,6 +191,17 @@ gateway:
     default-schedule: ${PAYOUT_SCHEDULE:WEEKLY}
     # Four eyes on money going out: another admin approves a batch than the one who made it.
     require-second-approver: ${PAYOUT_SECOND_APPROVER:true}
+    # Pay out mobile money only once the MTN or Airtel statement shows it reached our wallet. Turn on once
+    # statements are imported routinely; until then payouts would wait for them.
+    require-statement: ${PAYOUT_REQUIRE_STATEMENT:false}
+  # Layout of the MTN and Airtel statement exports (CSV), per provider: see StatementFormats. The real exports are
+  # still to be collected from the providers' portals; until then the canonical columns are expected
+  # (transaction_id, external_id, kind, amount, fee, occurred_at, description).
+  statements:
+    mtn:
+      delimiter: ","
+    airtel:
+      delimiter: ","
   dashboard:
     # Reporting zone for the web UI: date filters and "today" totals. Timestamps are stored in UTC.
     zone: ${DASHBOARD_ZONE:Africa/Kampala}

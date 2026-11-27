@@ -212,7 +212,9 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
 - Payouts pay the available settlement balance in batches (schedule and minimum per merchant), recorded by hand
   first: an admin approves a batch, pays it outside the gateway, and enters the bank or wallet reference, which
   books the withdrawal. Automated payouts come later.
-- Money becomes available for payout only once the provider statement shows it reached our wallet (see 7).
+- Money becomes available for payout only once the provider statement shows it reached our wallet (see 7). As
+  built: `gateway.settlement.require-statement` (`PAYOUT_REQUIRE_STATEMENT`), off until statements are imported
+  routinely; on, a payment's net is left out of "available" until a statement line matches it.
 
 *As built (phase G):*
 - Payout details are set by admins only (bank account or MTN wallet), each change kept with who made it;
@@ -248,6 +250,21 @@ Three-way, daily:
    provider charges.
 
 Differences go to the reconciliation report (as today) and, once explained, are posted from suspense.
+
+*As built (gap 4, V21):*
+- Statements of the MTN and Airtel collection wallets are imported by an admin: as JSON, or as the provider's CSV
+  export, whose layout (column names, kind words, date format, delimiter) is configured per provider under
+  `gateway.statements` because the real exports are still to be collected. A statement must add up: opening +
+  credits - debits - transfers out - fees = closing. A line's amount is the transaction's gross and its fee what the
+  provider took for it; lines are kept once per provider transaction id, so overlapping statements are fine.
+- Each new credit is matched to a successful LIVE aggregator mobile money payment of that provider: by the
+  provider's transaction id, or by the id we sent (MTN `externalId` = payment id; Airtel `id` = our reference
+  without dashes). One journal entry per statement books, net per account: the provider's fees (Dr 5100 / 5110,
+  Cr wallet), transfers out (Dr 1200, Cr wallet), and money in or out nobody can explain, including the difference
+  when a credit is for another amount than its payment (to or from 1900). Checked on local Fineract 1.16.1.
+- The report's `statements` section lists the lines that did not match, LIVE payments missing from a statement that
+  covers their day, and each wallet's last closing balance next to what the gateway has put in it.
+- Explaining a suspense line (and posting it from 1900) is by journal entry in Fineract for now.
 
 ## 8. Open questions
 

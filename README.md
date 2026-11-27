@@ -288,6 +288,11 @@ Admin:
   - `lateResults`: expired payments that later got a final result.
   - `missingAccountingEntries`: successful LIVE payments that should be booked (aggregator, or direct with a fee)
     but have no accounting entry.
+  - `statements`: MTN and Airtel statement lines that are not our payments (or another amount), LIVE payments
+    missing from a statement of their day, and each wallet's balance. Statements are imported with
+    `POST /api/admin/provider-statements` (JSON) or `POST /api/admin/provider-statements/csv` (the provider's
+    export, layout under `gateway.statements`), each booked as one journal entry (fees, transfers out, suspense).
+    `PAYOUT_REQUIRE_STATEMENT=true` pays mobile money out only once a statement shows it.
   - `accounting` (with Fineract enabled): `check`, the stored gateway ↔ Fineract check for that day (every
     POSTED booking found in Fineract by its key with the same amount and its totals equal to its payments; every
     open account's Fineract balance equal to what the gateway posted), and, live whatever the day,

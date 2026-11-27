@@ -119,6 +119,7 @@ public class SettlementBatches {
     }
 
     private long availableExcept(UUID merchantId, UUID lineId) {
+        long unconfirmed = props.settlement().requireStatement() ? unconfirmed(merchantId) : 0;
         Long value = jdbc.sql("""
                         select coalesce(a.fineract_balance, 0)
                                - coalesce((select sum(b.amount) from accounting_bookings b
@@ -135,7 +136,19 @@ public class SettlementBatches {
                         """)
                 .param("m", merchantId).param("line", lineId)
                 .query(Long.class).optional().orElse(0L);
-        return Math.max(0, value);
+        return Math.max(0, value - unconfirmed);
+    }
+
+    /** Mobile money not yet seen on a provider statement (net of fees): it waits, with require-statement. */
+    private long unconfirmed(UUID merchantId) {
+        return jdbc.sql("""
+                        select coalesce(sum(e.amount - e.fee - e.vat), 0) from accounting_entries e
+                        where e.merchant_id = :m and e.kind = 'AGGREGATOR_PAYMENT'
+                          and not exists (select 1 from provider_statement_lines l
+                                          where l.payment_id = e.payment_id
+                                            and l.status in ('MATCHED', 'AMOUNT_DIFFERS'))
+                        """)
+                .param("m", merchantId).query(Long.class).single();
     }
 
     /** Every merchant with an open settlement account, with whether a new batch would pay it. */

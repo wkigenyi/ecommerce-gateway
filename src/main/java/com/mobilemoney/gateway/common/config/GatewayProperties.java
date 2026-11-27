@@ -157,11 +157,15 @@ public record GatewayProperties(
      * @param minimumPayout         default smallest payout (UGX); a merchant with less available waits
      * @param defaultSchedule       DAILY, WEEKLY or MONTHLY: how often a merchant is due a payout by default
      * @param requireSecondApprover a batch must be approved by another admin than the one who created it
+     * @param requireStatement      a mobile money payment is paid out only once the provider's statement shows it
+     *                              reached our wallet (docs/accounting-design.md section 6). Off until statements are
+     *                              imported routinely, else payouts would wait for them
      */
     public record Settlement(
             @DefaultValue("50000") long minimumPayout,
             @DefaultValue("WEEKLY") String defaultSchedule,
-            @DefaultValue("true") boolean requireSecondApprover) {}
+            @DefaultValue("true") boolean requireSecondApprover,
+            @DefaultValue("false") boolean requireStatement) {}
 
     public record FeeDefaults(int percentBps, long minFee, Long maxFee) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
