@@ -116,7 +116,11 @@ digits the processor reports. Only a **mock card processor** exists so far (`pro
 - **TEST keys only.** The books for card money (fee rates per method, the processor settling days later,
   chargebacks, a payout holdback) are not built, so a card payment cannot be a LIVE one: session creation and
   `CardPaymentService` refuse it, `Payment.createCard` refuses it, and so does a check constraint on `payments`
-  (`ck_payments_card_test_only`, V13). Card payments get no fee and no accounting entry.
+  (`ck_payments_card_test_only`, V13). A card payment gets its card fee fixed when it succeeds (the merchant's
+  card plan: `/api/admin/merchants/{id}/fee-plan/card`, default `CARD_FEE_BPS` 550 = 5.5%), but no accounting
+  entry yet. Card money is always aggregated, whatever the merchant's mode (docs/accounting-design.md, section
+  10): every card payment is `AGGREGATOR`, uses the platform's processor account, and turning cards on queues the
+  merchant's `MERCHANT_CARD` account (and `MERCHANT_SETTLEMENT` if it has none).
 - **Enable cards for a merchant** (off by default):
   `PATCH /api/admin/merchants/{id} {"cardsEnabled": true}`. `{"cardMaxAmount": 200000}` sets the merchant's
   own card limit, separate from `maxAmount` (`0` clears it). The platform's card limits are `CARD_MIN_AMOUNT`

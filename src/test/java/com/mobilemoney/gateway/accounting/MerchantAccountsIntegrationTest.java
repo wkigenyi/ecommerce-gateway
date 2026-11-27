@@ -58,6 +58,23 @@ class MerchantAccountsIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void turningCardsOnQueuesTheCardAndSettlementAccountsOnce() throws Exception {
+        // DIRECT: card money is still aggregated, so it needs a settlement account to be released to.
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        for (String on : new String[] {"true", "false", "true"}) {
+            mvc.perform(patch("/api/admin/merchants/{id}", shop.id()).with(admin())
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"cardsEnabled\":" + on + "}"))
+                    .andExpect(status().isOk());
+        }
+
+        mvc.perform(get("/api/admin/merchants/{id}/accounting", shop.id()).with(admin()))
+                .andExpect(jsonPath("$.accounts.length()").value(3))
+                .andExpect(jsonPath("$.accounts[*].product",
+                        containsInAnyOrder("MERCHANT_BILLING", "MERCHANT_CARD", "MERCHANT_SETTLEMENT")))
+                .andExpect(jsonPath("$.accounts[?(@.product == 'MERCHANT_CARD')].mode").value("AGGREGATOR"));
+    }
+
+    @Test
     void servedToTheWebUiForAdminsOnly() throws Exception {
         TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
         String adminId = users.create("acc-" + UUID.randomUUID().toString().substring(0, 8), "correct-password",

@@ -16,10 +16,13 @@ import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.merchant.AccountMode;
+import com.mobilemoney.gateway.payment.PaymentMethod;
 
 /**
- * Platform fees: the default plan per account mode (configuration, {@code gateway.billing}) and per-merchant
- * overrides (table {@code merchant_fee_plans}). A fee is fixed when a payment succeeds, using the plan in force
+ * Platform fees: the default plan per account mode, and the card plan (configuration, {@code gateway.billing}), and
+ * per-merchant overrides (table {@code merchant_fee_plans}, per mode and payment method). Every card payment is
+ * aggregated whatever the merchant's mode (docs/accounting-design.md 10.2), so there is one card plan, stored with
+ * mode AGGREGATOR. A fee is fixed when a payment succeeds, using the plan in force
  * then, and stored on the payment, so changing a plan never changes past fees.
  */
 @Service
@@ -39,6 +42,8 @@ public class FeePlans {
             new GatewayProperties.FeeDefaults(300, 0, null);
     private static final GatewayProperties.FeeDefaults DIRECT_FALLBACK =
             new GatewayProperties.FeeDefaults(50, 100, 2500L);
+    private static final GatewayProperties.FeeDefaults CARD_FALLBACK =
+            new GatewayProperties.FeeDefaults(550, 0, null);
 
     private final JdbcClient jdbc;
     private final GatewayProperties props;
@@ -63,15 +68,34 @@ public class FeePlans {
         return new Plan(mode, d.percentBps(), d.minFee(), d.maxFee());
     }
 
+    /** The platform's card plan (mode AGGREGATOR: card money is always aggregated). */
+    public Plan platformCardDefault() {
+        GatewayProperties.Billing b = props.billing();
+        GatewayProperties.FeeDefaults d = b == null || b.card() == null ? CARD_FALLBACK : b.card();
+        return new Plan(AccountMode.AGGREGATOR, d.percentBps(), d.minFee(), d.maxFee());
+    }
+
+    /** The mobile money plan for a merchant and mode. */
     @Transactional(readOnly = true)
     public EffectivePlan effective(UUID merchantId, AccountMode mode) {
-        Plan platform = platformDefault(mode);
+        return effective(merchantId, mode, PaymentMethod.MOBILE_MONEY);
+    }
+
+    /** The card plan for a merchant. */
+    @Transactional(readOnly = true)
+    public EffectivePlan effectiveCard(UUID merchantId) {
+        return effective(merchantId, AccountMode.AGGREGATOR, PaymentMethod.CARD);
+    }
+
+    private EffectivePlan effective(UUID merchantId, AccountMode mode, PaymentMethod method) {
+        Plan platform = method == PaymentMethod.CARD ? platformCardDefault() : platformDefault(mode);
         Plan own = jdbc.sql("""
                         select percent_bps, min_fee, max_fee from merchant_fee_plans
-                        where merchant_id = :m and account_mode = :mode
+                        where merchant_id = :m and account_mode = :mode and method = :method
                         """)
                 .param("m", merchantId)
                 .param("mode", mode.name())
+                .param("method", method.name())
                 .query((rs, i) -> new Plan(mode, rs.getInt("percent_bps"), rs.getLong("min_fee"),
                         (Long) rs.getObject("max_fee")))
                 .optional()
@@ -90,6 +114,16 @@ public class FeePlans {
 
     @Transactional
     public EffectivePlan setCustom(UUID merchantId, AccountMode mode, int percentBps, long minFee, Long maxFee) {
+        return setCustom(merchantId, mode, PaymentMethod.MOBILE_MONEY, percentBps, minFee, maxFee);
+    }
+
+    @Transactional
+    public EffectivePlan setCustomCard(UUID merchantId, int percentBps, long minFee, Long maxFee) {
+        return setCustom(merchantId, AccountMode.AGGREGATOR, PaymentMethod.CARD, percentBps, minFee, maxFee);
+    }
+
+    private EffectivePlan setCustom(UUID merchantId, AccountMode mode, PaymentMethod method, int percentBps,
+                                    long minFee, Long maxFee) {
         if (percentBps < 0 || percentBps > MAX_PERCENT_BPS) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED,
                     "percentBps must be between 0 and " + MAX_PERCENT_BPS + " (10%)");
@@ -101,35 +135,56 @@ public class FeePlans {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "maxFee must be at least minFee");
         }
         jdbc.sql("""
-                        insert into merchant_fee_plans (merchant_id, account_mode, percent_bps, min_fee, max_fee, updated_at)
-                        values (:m, :mode, :bps, :min, :max, :now)
-                        on conflict (merchant_id, account_mode) do update
+                        insert into merchant_fee_plans (merchant_id, account_mode, method, percent_bps, min_fee,
+                                                        max_fee, updated_at)
+                        values (:m, :mode, :method, :bps, :min, :max, :now)
+                        on conflict (merchant_id, account_mode, method) do update
                         set percent_bps = excluded.percent_bps, min_fee = excluded.min_fee,
                             max_fee = excluded.max_fee, updated_at = excluded.updated_at
                         """)
                 .param("m", merchantId)
                 .param("mode", mode.name())
+                .param("method", method.name())
                 .param("bps", percentBps)
                 .param("min", minFee)
                 .param("max", maxFee)
                 .param("now", Timestamp.from(clock.instant()))
                 .update();
-        return effective(merchantId, mode);
+        return effective(merchantId, mode, method);
     }
 
     /** Back to the platform default. */
     @Transactional
     public EffectivePlan reset(UUID merchantId, AccountMode mode) {
-        jdbc.sql("delete from merchant_fee_plans where merchant_id = :m and account_mode = :mode")
-                .param("m", merchantId)
-                .param("mode", mode.name())
-                .update();
-        return effective(merchantId, mode);
+        return reset(merchantId, mode, PaymentMethod.MOBILE_MONEY);
     }
 
-    /** The fee and VAT for a successful payment of {@code amount} under the merchant's current plan. */
+    /** The card plan back to the platform default. */
+    @Transactional
+    public EffectivePlan resetCard(UUID merchantId) {
+        return reset(merchantId, AccountMode.AGGREGATOR, PaymentMethod.CARD);
+    }
+
+    private EffectivePlan reset(UUID merchantId, AccountMode mode, PaymentMethod method) {
+        jdbc.sql("""
+                        delete from merchant_fee_plans
+                        where merchant_id = :m and account_mode = :mode and method = :method
+                        """)
+                .param("m", merchantId)
+                .param("mode", mode.name())
+                .param("method", method.name())
+                .update();
+        return effective(merchantId, mode, method);
+    }
+
+    /** The fee and VAT for a successful mobile money payment of {@code amount} under the merchant's current plan. */
     public Fee feeFor(UUID merchantId, AccountMode mode, long amount) {
         return compute(effective(merchantId, mode).plan(), amount, vatRateBps());
+    }
+
+    /** The fee and VAT for a successful card payment of {@code amount} under the merchant's current card plan. */
+    public Fee cardFeeFor(UUID merchantId, long amount) {
+        return compute(effectiveCard(merchantId).plan(), amount, vatRateBps());
     }
 
     static Fee compute(Plan plan, long amount, int vatRateBps) {

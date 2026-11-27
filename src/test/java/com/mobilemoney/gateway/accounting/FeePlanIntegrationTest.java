@@ -48,7 +48,40 @@ class FeePlanIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.plans[0].custom").value(false))
                 .andExpect(jsonPath("$.plans[1].mode").value("AGGREGATOR"))
                 .andExpect(jsonPath("$.plans[1].percentBps").value(300))
-                .andExpect(jsonPath("$.plans[1].maxFee").doesNotExist());
+                .andExpect(jsonPath("$.plans[1].maxFee").doesNotExist())
+                // Cards, for any mode: card money is always aggregated.
+                .andExpect(jsonPath("$.card.mode").value("AGGREGATOR"))
+                .andExpect(jsonPath("$.card.percentBps").value(550))
+                .andExpect(jsonPath("$.card.minFee").value(0))
+                .andExpect(jsonPath("$.card.maxFee").doesNotExist())
+                .andExpect(jsonPath("$.card.custom").value(false));
+    }
+
+    @Test
+    void setsAndResetsAMerchantsOwnCardPlanApartFromItsMobileMoneyPlan() throws Exception {
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+
+        mvc.perform(put("/api/admin/merchants/{id}/fee-plan/card", shop.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"percentBps\":500,\"minFee\":300,\"maxFee\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.card.percentBps").value(500))
+                .andExpect(jsonPath("$.card.minFee").value(300))
+                .andExpect(jsonPath("$.card.custom").value(true))
+                .andExpect(jsonPath("$.card.platformDefault.percentBps").value(550))
+                // The AGGREGATOR mobile money plan is untouched.
+                .andExpect(jsonPath("$.plans[1].mode").value("AGGREGATOR"))
+                .andExpect(jsonPath("$.plans[1].percentBps").value(300))
+                .andExpect(jsonPath("$.plans[1].custom").value(false));
+
+        mvc.perform(put("/api/admin/merchants/{id}/fee-plan/card", shop.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"percentBps\":1001,\"minFee\":0}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(delete("/api/admin/merchants/{id}/fee-plan/card", shop.id()).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.card.percentBps").value(550))
+                .andExpect(jsonPath("$.card.custom").value(false));
     }
 
     @Test

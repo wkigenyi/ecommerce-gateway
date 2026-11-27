@@ -304,7 +304,7 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**; the deprecated `/ledger` and `missingLedgerCredits` removed once the UI applied brief 0004 | Report sections (brief 0005) |
 | F | Invoices, invoice payments, the "initiation blocked" flag (overdue or over the credit limit). **Done**; reminders are the portal banner only, no email/SMS yet | Invoices list, billing banner in the portal (brief 0006) |
 | G | Payouts and settlement batches (manual recording). **Done** | Payouts screens (brief 0007) |
-| H | Cards: chart additions, payment types, charges and the "Merchant card" product (10.3, 10.4), with the bootstrap adding mappings to existing products; card fee plans; card accounts opened when cards are on | Card fee plan and card account on the merchant page |
+| H | Cards: chart additions, payment types, charges and the "Merchant card" product (10.3, 10.4), with the bootstrap adding mappings to existing products; card fee plans; card accounts opened when cards are on. **Done** (V17): card payments are AGGREGATOR and get their card fee; not booked yet | Card fee plan and card account on the merchant page (brief 0017) |
 | I | Cards: card day bookings, release and cover job with holdback and reserve (10.6, 10.7); balances and statements; drop `ck_payments_card_test_only` | Card balance (held, reserve, next release), card statement lines, card terms on merchant settings |
 | J | Cards: refunds and disputes booked (admin-recorded disputes first); write-off of card receivables | Disputes screen, refund action |
 | K | Cards: Flutterwave settlement import, journal entries, the three reconciliation legs (10.9) | Report sections |

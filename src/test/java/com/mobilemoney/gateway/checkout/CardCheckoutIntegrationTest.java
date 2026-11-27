@@ -250,19 +250,21 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
         choose(redirectUrl, "APPROVE").andExpect(status().isSeeOther());
         String paymentId = awaitSessionStatus(merchant, idOf(session), "PAID").at("/payment/id").asString();
 
-        // Simulated, TEST, and with no fee fixed on it: there is no card fee rate yet.
+        // Simulated and TEST, with the card fee fixed on it as it would be charged (5.5% of 20,000; no VAT yet),
+        // but not booked: card money reaches the books in a later phase.
         assertThat(jdbc.queryForMap("select environment, simulated, method, provider, fee_amount, vat_amount, msisdn "
                 + "from payments where id = ?::uuid", paymentId))
                 .containsEntry("environment", "TEST").containsEntry("simulated", true)
                 .containsEntry("method", "CARD").containsEntry("provider", "MOCK")
-                .containsEntry("fee_amount", null).containsEntry("vat_amount", null).containsEntry("msisdn", null);
+                .containsEntry("fee_amount", 1100L).containsEntry("vat_amount", 0L).containsEntry("msisdn", null);
         assertThat(jdbc.queryForObject("select count(*) from accounting_entries where payment_id = ?::uuid",
                 Integer.class, paymentId)).isZero();
     }
 
     @Test
-    void aDirectMerchantsTestCardPaymentsUseTheMockToo() throws Exception {
-        // DIRECT merchants will bring their own processor credentials; the simulator needs none.
+    void aDirectMerchantsCardPaymentsAreAggregated() throws Exception {
+        // Card money is always aggregated, whatever the merchant's mode: the payment is AGGREGATOR, and the card
+        // and settlement accounts are queued for it.
         TestMerchant direct = newMerchant("DIRECT", "TEST");
         enableCards(direct);
         JsonNode session = newSession(direct, body(1000, "direct-card"));
@@ -271,7 +273,10 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
         JsonNode paid = awaitSessionStatus(direct, idOf(session), "PAID");
         assertThat(paid.at("/payment/method").asString()).isEqualTo("CARD");
         assertThat(jdbc.queryForObject("select account_mode from payments where id = ?::uuid", String.class,
-                paid.at("/payment/id").asString())).isEqualTo("DIRECT");
+                paid.at("/payment/id").asString())).isEqualTo("AGGREGATOR");
+        assertThat(jdbc.queryForList("select product from fineract_merchant_accounts where merchant_id = ?::uuid",
+                String.class, direct.id()))
+                .containsExactlyInAnyOrder("MERCHANT_BILLING", "MERCHANT_CARD", "MERCHANT_SETTLEMENT");
     }
 
     @Test
@@ -806,7 +811,7 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.card.brand").value("VISA"))
                 .andExpect(jsonPath("$.card.last4").value("4242"))
                 .andExpect(jsonPath("$.msisdn").doesNotExist())
-                .andExpect(jsonPath("$.feeAmount").doesNotExist())
+                .andExpect(jsonPath("$.feeAmount").isNumber())
                 .andExpect(jsonPath("$.accounting").doesNotExist())
                 .andReturn().getResponse().getContentAsString());
         seen.add(mvc.perform(asUi(adminUser, get("/api/ui/admin/payments").param("q", paymentId)))

@@ -29,8 +29,12 @@ import com.mobilemoney.gateway.merchant.MerchantService;
 @RequestMapping({"/api/admin/merchants/{id}/fee-plan", "/api/ui/admin/merchants/{id}/fee-plan"})
 class AdminFeePlanController {
 
-    /** {@code vatRateBps}: VAT added on top of each fee (0 = not charged). The merchant's current mode first. */
-    record FeePlanResponse(AccountMode currentMode, int vatRateBps, List<PlanResponse> plans) {}
+    /**
+     * {@code vatRateBps}: VAT added on top of each fee (0 = not charged). {@code plans}: mobile money, the merchant's
+     * current mode first. {@code card}: the card fee, for every card payment whatever the mode (card money is always
+     * aggregated), deducted from the card money.
+     */
+    record FeePlanResponse(AccountMode currentMode, int vatRateBps, List<PlanResponse> plans, PlanResponse card) {}
 
     /**
      * {@code percentBps} in basis points of the gross amount (50 = 0.50%); {@code maxFee} null = no cap.
@@ -75,6 +79,22 @@ class AdminFeePlanController {
         return response(id);
     }
 
+    /** Sets the merchant's own card plan. A literal path, so it wins over {@code /{mode}}. */
+    @PutMapping("/card")
+    FeePlanResponse setCard(@PathVariable UUID id, @Valid @RequestBody SetPlanRequest req) {
+        merchants.get(id);
+        fees.setCustomCard(id, req.percentBps(), req.minFee(), req.maxFee());
+        return response(id);
+    }
+
+    /** The card plan back to the platform default. */
+    @DeleteMapping("/card")
+    FeePlanResponse resetCard(@PathVariable UUID id) {
+        merchants.get(id);
+        fees.resetCard(id);
+        return response(id);
+    }
+
     /** Back to the platform default for {@code mode}. */
     @DeleteMapping("/{mode}")
     FeePlanResponse reset(@PathVariable UUID id, @PathVariable AccountMode mode) {
@@ -89,6 +109,6 @@ class AdminFeePlanController {
                 .sorted((a, b) -> a.plan().mode() == current ? -1 : b.plan().mode() == current ? 1 : 0)
                 .map(PlanResponse::of)
                 .toList();
-        return new FeePlanResponse(current, fees.vatRateBps(), plans);
+        return new FeePlanResponse(current, fees.vatRateBps(), plans, PlanResponse.of(fees.effectiveCard(id)));
     }
 }

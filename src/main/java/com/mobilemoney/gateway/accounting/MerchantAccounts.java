@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
+import com.mobilemoney.gateway.merchant.MerchantCardsEnabled;
 import com.mobilemoney.gateway.merchant.MerchantModeAssigned;
 
 /**
@@ -49,19 +50,33 @@ public class MerchantAccounts {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onModeAssigned(MerchantModeAssigned event) {
-        SavingsProduct product = SavingsProduct.forMode(event.accountMode());
+        queue(event.merchantId(), SavingsProduct.forMode(event.accountMode()));
+    }
+
+    /**
+     * A merchant taking cards needs its card account, and the settlement account card money is released to, even
+     * in DIRECT mode: card money is always aggregated (docs/accounting-design.md 10.2).
+     */
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onCardsEnabled(MerchantCardsEnabled event) {
+        queue(event.merchantId(), SavingsProduct.MERCHANT_CARD);
+        queue(event.merchantId(), SavingsProduct.MERCHANT_SETTLEMENT);
+    }
+
+    private void queue(UUID merchantId, SavingsProduct product) {
         Timestamp now = Timestamp.from(clock.instant());
         int queued = jdbc.sql("""
                         insert into fineract_merchant_accounts (merchant_id, product, status, next_attempt_at, created_at)
                         values (:merchantId, :product, 'PENDING', :now, :now)
                         on conflict (merchant_id, product) do nothing
                         """)
-                .param("merchantId", event.merchantId())
+                .param("merchantId", merchantId)
                 .param("product", product.name())
                 .param("now", now)
                 .update();
         if (queued == 1) {
-            log.info("Queued Fineract {} account for merchant {}", product, event.merchantId());
+            log.info("Queued Fineract {} account for merchant {}", product, merchantId);
         }
     }
 

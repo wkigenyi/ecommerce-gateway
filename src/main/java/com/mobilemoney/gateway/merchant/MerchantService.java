@@ -121,6 +121,9 @@ public class MerchantService {
             m.setRateLimitPerMinute(cmd.rateLimitPerMinute() == 0 ? null : cmd.rateLimitPerMinute());
         }
         if (cmd.cardsEnabled() != null) {
+            if (cmd.cardsEnabled() && !m.isCardsEnabled()) {
+                events.publishEvent(new MerchantCardsEnabled(m.getId()));
+            }
             m.setCardsEnabled(cmd.cardsEnabled());
         }
         if (cmd.cardMaxAmount() != null) {

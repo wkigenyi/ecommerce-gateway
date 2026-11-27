@@ -22,7 +22,9 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduc
 /**
  * Makes Fineract match {@link AccountingSetup}: enables UGX, then finds or creates each GL account, payment type,
  * charge and savings product, and returns their ids. Safe to run any number of times and from several gateway
- * instances: items are matched by GL code or exact name, and only missing ones are created.
+ * instances: items are matched by GL code or exact name, and only missing ones are created. An existing product
+ * also gets the payment channel and charge mappings it is missing (a new payment type, such as "Card release" on
+ * the settlement product): adding a mapping changes nothing already booked.
  *
  * <p>An existing item that contradicts the declaration (a GL code with another account type, a charge for loans,
  * a product in another currency or without cash accounting) is not changed: the run fails with
@@ -192,7 +194,9 @@ public class FineractBootstrap {
                     throw new SetupConflict("Savings product '" + p.title + "' exists but is not a "
                             + AccountingSetup.CURRENCY + " product with cash-based accounting");
                 }
-                ids.put(p, existing.path("id").asLong());
+                long id = existing.path("id").asLong();
+                addMissingMappings(id, p, gl, paymentTypes, charges);
+                ids.put(p, id);
                 continue;
             }
             ids.put(p, fineract.post("/savingsproducts", productBody(p, gl, paymentTypes, charges))
@@ -200,6 +204,70 @@ public class FineractBootstrap {
             log.info("Fineract: created savings product {}", p.title);
         }
         return ids;
+    }
+
+    /**
+     * Adds the channel and charge mappings the product is declared with but does not have. A mapping that exists
+     * with another GL account is a conflict: it would change where money already moving through it is booked.
+     */
+    private void addMissingMappings(long productId, SavingsProduct p, Map<GlAccount, Long> gl,
+                                    Map<PaymentChannel, Long> paymentTypes, Map<FeeCharge, Long> charges) {
+        JsonNode product = fineract.get("/savingsproducts/" + productId);
+        Map<String, Object> changes = new LinkedHashMap<>();
+
+        Map<Long, Long> channels = new LinkedHashMap<>();
+        for (JsonNode m : product.path("paymentChannelToFundSourceMappings")) {
+            channels.put(m.path("paymentType").path("id").asLong(), m.path("fundSourceAccount").path("id").asLong());
+        }
+        boolean channelsMissing = false;
+        for (PaymentChannel c : p.channels()) {
+            long type = paymentTypes.get(c);
+            long account = gl.get(c.fundSource);
+            Long current = channels.get(type);
+            if (current == null) {
+                channels.put(type, account);
+                channelsMissing = true;
+                log.info("Fineract: adding payment type {} to savings product {}", c.title, p.title);
+            } else if (current != account) {
+                throw new SetupConflict("Savings product '" + p.title + "' maps payment type '" + c.title
+                        + "' to another GL account than " + c.fundSource.code);
+            }
+        }
+        if (channelsMissing) {
+            List<Map<String, Object>> list = new ArrayList<>();
+            channels.forEach((type, account) -> list.add(Map.of("paymentTypeId", type, "fundSourceAccountId", account)));
+            changes.put("paymentChannelToFundSourceMappings", list);
+        }
+
+        Map<Long, Long> fees = new LinkedHashMap<>();
+        for (JsonNode m : product.path("feeToIncomeAccountMappings")) {
+            fees.put(m.path("charge").path("id").asLong(), m.path("incomeAccount").path("id").asLong());
+        }
+        boolean feesMissing = false;
+        for (Map.Entry<FeeCharge, GlAccount> e : p.chargeAccounts.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey()).toList()) {
+            long charge = charges.get(e.getKey());
+            long account = gl.get(e.getValue());
+            Long current = fees.get(charge);
+            if (current == null) {
+                fees.put(charge, account);
+                feesMissing = true;
+                log.info("Fineract: mapping charge {} on savings product {}", e.getKey().title, p.title);
+            } else if (current != account) {
+                throw new SetupConflict("Savings product '" + p.title + "' maps charge '" + e.getKey().title
+                        + "' to another GL account than " + e.getValue().code);
+            }
+        }
+        if (feesMissing) {
+            List<Map<String, Object>> list = new ArrayList<>();
+            fees.forEach((charge, account) -> list.add(Map.of("chargeId", charge, "incomeAccountId", account)));
+            changes.put("feeToIncomeAccountMappings", list);
+        }
+
+        if (!changes.isEmpty()) {
+            // Fineract replaces a mapping list with the one sent, so each list goes whole: what was there, plus ours.
+            fineract.put("/savingsproducts/" + productId, changes);
+        }
     }
 
     static Map<String, Object> productBody(SavingsProduct p, Map<GlAccount, Long> gl,
@@ -226,7 +294,7 @@ public class FineractBootstrap {
         body.put("savingsReferenceAccountId", gl.get(GlAccount.ACCOUNTING_SUSPENSE));
         body.put("savingsControlAccountId", gl.get(p.control));
         body.put("transfersInSuspenseAccountId", gl.get(GlAccount.TRANSFERS_SUSPENSE));
-        body.put("overdraftPortfolioControlId", gl.get(GlAccount.DIRECT_FEES_RECEIVABLE));
+        body.put("overdraftPortfolioControlId", gl.get(p.overdraftPortfolio));
         body.put("incomeFromFeeAccountId", gl.get(p.feeIncome));
         body.put("incomeFromPenaltyAccountId", gl.get(GlAccount.OTHER_INCOME));
         body.put("incomeFromInterestId", gl.get(GlAccount.OTHER_INCOME));

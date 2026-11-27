@@ -153,6 +153,12 @@ gateway:
       percent-bps: ${DIRECT_FEE_BPS:50}
       min-fee: ${DIRECT_FEE_MIN:100}
       max-fee: ${DIRECT_FEE_MAX:2500}
+    # Card fee, for every card payment (card money is always aggregated). Placeholder until Flutterwave's rate is
+    # negotiated: its published 4.8% plus a margin (docs/accounting-design.md 10.5).
+    card:
+      percent-bps: ${CARD_FEE_BPS:550}
+      min-fee: ${CARD_FEE_MIN:0}
+      max-fee: ${CARD_FEE_MAX:}
     # Invoices for DIRECT merchants: issued on the 1st for the month before (Africa/Kampala). Unpaid past the grace
     # days, or fees owed over the credit limit (UGX; 0 = prepaid), block new LIVE payments until paid.
     invoice-due-days: ${INVOICE_DUE_DAYS:14}

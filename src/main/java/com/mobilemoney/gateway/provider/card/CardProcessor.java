@@ -28,8 +28,8 @@ public interface CardProcessor {
     ProviderCode code();
 
     /**
-     * The gateway's own account with the processor, used for AGGREGATOR merchants (DIRECT merchants bring their
-     * own, stored like their mobile money credentials). Empty when it is not configured.
+     * The gateway's own account with the processor, used for every card payment: card money is always aggregated
+     * and no merchant brings its own account (docs/accounting-design.md 10.2). Empty when it is not configured.
      */
     default Optional<ProviderCredentials> platformCredentials() {
         return Optional.empty();

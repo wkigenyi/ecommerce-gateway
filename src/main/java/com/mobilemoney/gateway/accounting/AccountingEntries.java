@@ -40,8 +40,9 @@ import com.mobilemoney.gateway.provider.ProviderCode;
  *   <li>AGGREGATOR: the gross amount into the merchant's settlement account, less fee and VAT;</li>
  *   <li>DIRECT: fee and VAT charged to the merchant's billing account (nothing recorded when both are 0).</li>
  * </ul>
- * Card payments get neither a fee nor an entry: their books are not designed yet, and until they are a card
- * payment can only be a TEST payment.
+ * Card payments get their card fee fixed the same way (the card plan, deducted from the card money), but no entry
+ * yet: card money is booked in a later phase (docs/accounting-design.md section 10), and until then a card payment
+ * can only be a TEST payment.
  *
  * <p>Entries are not sent one by one: once their day is over, {@link AccountingBookings#closeDays} groups them into
  * one booking per merchant account, provider and day, which {@link AccountingPostingJob} sends.
@@ -84,8 +85,10 @@ public class AccountingEntries {
         }
         Payment p = payments.findById(event.paymentId()).orElseThrow();
         if (p.getMethod() == PaymentMethod.CARD) {
-            // The books for card money don't exist yet: no card fee rate to fix on the payment, and nothing to
-            // book. Card payments are TEST only until they do (CardPaymentService), so nothing real is skipped.
+            FeePlans.Fee fee = fees.cardFeeFor(p.getMerchantId(), p.getAmount());
+            p.recordFee(fee.fee(), fee.vat());
+            // Card money is not booked yet (phase I). Card payments are TEST only until it is
+            // (CardPaymentService, ck_payments_card_test_only), so nothing real is skipped.
             if (p.getEnvironment() == ApiEnvironment.LIVE) {
                 log.error("LIVE card payment {} succeeded, but card money cannot be booked yet", p.getId());
             }

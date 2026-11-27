@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -12,6 +13,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -126,6 +128,19 @@ class FineractBootstrapTest {
                 .withRequestBody(matchingJsonPath("$.name", equalTo("Merchant billing")))
                 .withRequestBody(matchingJsonPath("$.allowOverdraft", equalTo("true")))
                 .withRequestBody(matchingJsonPath("$.overdraftPortfolioControlId", equalTo(String.valueOf(receivable)))));
+        // Card money: may be overdrawn by chargebacks, the overdrawn part a receivable of its own (1310).
+        fineract.verify(postRequestedFor(urlEqualTo("/api/v1/savingsproducts"))
+                .withRequestBody(matchingJsonPath("$.name", equalTo("Merchant card")))
+                .withRequestBody(matchingJsonPath("$.allowOverdraft", equalTo("true")))
+                .withRequestBody(matchingJsonPath("$.savingsControlAccountId",
+                        equalTo(String.valueOf(catalog.glAccount(GlAccount.MERCHANT_CARD_BALANCES)))))
+                .withRequestBody(matchingJsonPath("$.incomeFromFeeAccountId",
+                        equalTo(String.valueOf(catalog.glAccount(GlAccount.CARD_FEE_INCOME)))))
+                .withRequestBody(matchingJsonPath("$.overdraftPortfolioControlId",
+                        equalTo(String.valueOf(catalog.glAccount(GlAccount.MERCHANT_CARD_RECEIVABLE)))))
+                .withRequestBody(matchingJsonPath("$.paymentChannelToFundSourceMappings[?(@.paymentTypeId == "
+                        + catalog.paymentType(PaymentChannel.FLUTTERWAVE_CARD) + ")].fundSourceAccountId",
+                        equalTo(String.valueOf(catalog.glAccount(GlAccount.CARD_PROCESSOR_RECEIVABLE))))));
 
         assertThat(catalog.glAccounts()).hasSize(GlAccount.values().length);
         assertThat(catalog.products()).containsOnlyKeys(SavingsProduct.values());
@@ -138,12 +153,65 @@ class FineractBootstrapTest {
         FineractCatalog catalog = bootstrap.run();
 
         fineract.verify(0, putRequestedFor(urlEqualTo("/api/v1/currencies")));
+        fineract.verify(0, putRequestedFor(urlPathMatching("/api/v1/savingsproducts/.*")));
         for (String path : new String[] {"/glaccounts", "/paymenttypes", "/charges", "/savingsproducts"}) {
             fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1" + path)));
         }
         assertThat(catalog.glAccount(GlAccount.MTN_COLLECTION_WALLET)).isEqualTo(1);
         assertThat(catalog.product(SavingsProduct.MERCHANT_BILLING)).isEqualTo(FineractStubs.BILLING_PRODUCT_ID);
         assertThat(catalog.headOfficeId()).isEqualTo(1);
+    }
+
+    @Test
+    void addsAPaymentTypeAnExistingProductIsMissingKeepingItsOtherMappings() {
+        FineractStubs.alreadySetUp(fineract);
+        // A settlement product set up before card money: it has no "Card release" channel, and an extra mapping of
+        // its own that must survive (Fineract replaces the list with the one sent).
+        FineractStubs.Ids ids = FineractStubs.ids();
+        long release = ids.paymentTypes().get(PaymentChannel.CARD_RELEASE);
+        StringBuilder channels = new StringBuilder("[{\"paymentType\":{\"id\":999},\"fundSourceAccount\":{\"id\":1}}");
+        for (PaymentChannel c : PaymentChannel.values()) {
+            if (c != PaymentChannel.CARD_RELEASE) {
+                channels.append(",{\"paymentType\":{\"id\":").append(ids.paymentTypes().get(c))
+                        .append("},\"fundSourceAccount\":{\"id\":").append(ids.gl().get(c.fundSource)).append("}}");
+            }
+        }
+        StringBuilder fees = new StringBuilder("[");
+        SavingsProduct.MERCHANT_SETTLEMENT.chargeAccounts.forEach((c, a) -> fees.append(fees.length() > 1 ? "," : "")
+                .append("{\"charge\":{\"id\":").append(ids.charges().get(c)).append("},\"incomeAccount\":{\"id\":")
+                .append(ids.gl().get(a)).append("}}"));
+        FineractStubs.productDetails(fineract, FineractStubs.SETTLEMENT_PRODUCT_ID, channels + "]", fees + "]");
+        fineract.stubFor(put(urlEqualTo("/api/v1/savingsproducts/" + FineractStubs.SETTLEMENT_PRODUCT_ID))
+                .willReturn(okJson("{\"resourceId\":" + FineractStubs.SETTLEMENT_PRODUCT_ID + "}")));
+
+        bootstrap.run();
+
+        fineract.verify(1, putRequestedFor(urlPathMatching("/api/v1/savingsproducts/.*")));
+        fineract.verify(putRequestedFor(urlEqualTo("/api/v1/savingsproducts/" + FineractStubs.SETTLEMENT_PRODUCT_ID))
+                .withRequestBody(matchingJsonPath("$.paymentChannelToFundSourceMappings[?(@.paymentTypeId == "
+                        + release + ")].fundSourceAccountId",
+                        equalTo(String.valueOf(ids.gl().get(GlAccount.CARD_RELEASE_CLEARING)))))
+                .withRequestBody(matchingJsonPath("$.paymentChannelToFundSourceMappings[?(@.paymentTypeId == 999)]"))
+                .withRequestBody(matchingJsonPath("$.paymentChannelToFundSourceMappings.length()",
+                        equalTo(String.valueOf(PaymentChannel.values().length + 1))))
+                // The charge mappings were complete, so they are not sent at all.
+                .withRequestBody(notContaining("feeToIncomeAccountMappings")));
+    }
+
+    @Test
+    void refusesAProductMappingAPaymentTypeElsewhere() {
+        FineractStubs.alreadySetUp(fineract);
+        FineractStubs.Ids ids = FineractStubs.ids();
+        // Someone pointed "MTN collection" on the settlement product at the suspense account.
+        FineractStubs.productDetails(fineract, FineractStubs.SETTLEMENT_PRODUCT_ID,
+                "[{\"paymentType\":{\"id\":" + ids.paymentTypes().get(PaymentChannel.MTN_COLLECTION)
+                        + "},\"fundSourceAccount\":{\"id\":" + ids.gl().get(GlAccount.ACCOUNTING_SUSPENSE) + "}}]",
+                "[]");
+
+        assertThatThrownBy(() -> bootstrap.run())
+                .isInstanceOf(FineractBootstrap.SetupConflict.class)
+                .hasMessageContaining("MTN collection");
+        fineract.verify(0, putRequestedFor(urlPathMatching("/api/v1/savingsproducts/.*")));
     }
 
     @Test

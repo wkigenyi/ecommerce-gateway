@@ -19,6 +19,7 @@ import com.mobilemoney.gateway.common.crypto.Hashing;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.common.metrics.GatewayMetrics;
+import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
@@ -96,7 +97,7 @@ public class CardPaymentService {
             throw new ApiException(ErrorCode.PAYMENT_METHOD_NOT_ENABLED,
                     "Card payments are not enabled for this account");
         }
-        return selector.select(merchant.getId(), merchant.getAccountMode(), environment);
+        return selector.select(environment);
     }
 
     /** As {@link #requireAvailable}, for callers that only want to know. */
@@ -152,7 +153,8 @@ public class CardPaymentService {
             payment = tx.execute(s -> {
                 // Flush now: the audit event below is inserted via JDBC and references this row.
                 Payment p = payments.saveAndFlush(Payment.createCard(new Payment.NewCardPayment(merchant.getId(),
-                        principal.environment(), merchant.getAccountMode(), selection.adapter().code(),
+                        // Every card payment is aggregated, whatever the merchant's mode (accounting design 10.2).
+                        principal.environment(), AccountMode.AGGREGATOR, selection.adapter().code(),
                         selection.simulated(), cmd.amount(), currency, reference, key, requestHash, description,
                         callbackUrl, cmd.checkoutSessionId()), clock.instant()));
                 events.stateChange(p.getId(), null, PaymentStatus.CREATED, Map.of("method",

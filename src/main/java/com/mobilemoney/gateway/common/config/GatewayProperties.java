@@ -124,6 +124,8 @@ public record GatewayProperties(
      * {@code vatRateBps} (0 = not VAT-registered, 1800 = 18%).
      */
     /**
+     * @param card           the card fee, for every card payment whatever the merchant's mode (card money is always
+     *                       aggregated, docs/accounting-design.md 10.2): deducted from the card money
      * @param invoiceDueDays days from issue (the 1st) to the due date
      * @param graceDays      days after the due date before an unpaid invoice blocks new LIVE payments
      * @param creditLimit    default for how much a DIRECT merchant may owe in fees (UGX) before new LIVE payments
@@ -133,6 +135,7 @@ public record GatewayProperties(
             @DefaultValue("0") int vatRateBps,
             FeeDefaults aggregator,
             FeeDefaults direct,
+            FeeDefaults card,
             @DefaultValue("14") int invoiceDueDays,
             @DefaultValue("7") int graceDays,
             @DefaultValue("500000") long creditLimit) {}
