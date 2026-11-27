@@ -62,6 +62,8 @@ missing, matched by name or `externalId`), so local, staging and production are 
 | 5300 | Interest on merchant balances (unused) | Expense | Required interest mapping; balances earn no interest |
 | 5900 | Bad debts written off | Expense | Uncollectable direct merchant fees |
 
+Card money adds 1120, 1310, 1950, 2120, 4110, 4310 and 5120, and a third savings product: see section 10.3.
+
 Payment types ("MTN collection", "Airtel collection", "Bank transfer", "MTN disbursement") are mapped to their
 asset account with Fineract's payment-channel-to-fund-source mapping, so each deposit or withdrawal lands on the
 right wallet or bank account.
@@ -222,7 +224,8 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
 - A paid payout books a Fineract withdrawal (`po-<line>` key, payment type bank transfer or MTN disbursement),
   through the booking job; the daily check verifies it, and the balance check counts it.
 - No payout fee yet (the `Payout fee` charge exists, unused). **Decided 2026-11-27:** payout fees are passed on,
-  deducted from the payout and booked with this charge, once disbursements are automated. No Airtel wallet payouts: there is no Airtel
+  deducted from the payout and booked with this charge, once disbursements are automated. The fee is its own step
+  after the withdrawal, not in the same batch: Fineract does not roll back a withdrawal in a batch (10.6). No Airtel wallet payouts: there is no Airtel
   disbursement wallet in the chart of accounts.
 
 ## 7. Reconciliation
@@ -257,6 +260,8 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 | Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). Now also for cards: aggregator model with Flutterwave chosen 2026-11-27. **Working assumption (2026-11-27): we hold the licence**, covering card aggregation, and 1200 is the trust account; documents confirmed at go-live. | Legal |
 | Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. Supplied at go-live; the connection is set under Settings. | You |
 | Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? **Confirmed 2026-11-23** (as built in phase G): bank and MTN wallet; admins only, with history, and a second admin approves each batch. Revisit if requirements change. | You |
+
+Q8 to Q12 are about card money: see section 10.11.
 
 ### 8.1 Q3: why payments are booked per day
 
@@ -299,5 +304,207 @@ day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gatewa
 | E | Reconciliation: gateway ↔ Fineract checks in the daily report. **Done**; the deprecated `/ledger` and `missingLedgerCredits` removed once the UI applied brief 0004 | Report sections (brief 0005) |
 | F | Invoices, invoice payments, the "initiation blocked" flag (overdue or over the credit limit). **Done**; reminders are the portal banner only, no email/SMS yet | Invoices list, billing banner in the portal (brief 0006) |
 | G | Payouts and settlement batches (manual recording). **Done** | Payouts screens (brief 0007) |
+| H | Cards: chart additions, payment types, charges and the "Merchant card" product (10.3, 10.4), with the bootstrap adding mappings to existing products; card fee plans; card accounts opened when cards are on | Card fee plan and card account on the merchant page |
+| I | Cards: card day bookings, release and cover job with holdback and reserve (10.6, 10.7); balances and statements; drop `ck_payments_card_test_only` | Card balance (held, reserve, next release), card statement lines, card terms on merchant settings |
+| J | Cards: refunds and disputes booked (admin-recorded disputes first); write-off of card receivables | Disputes screen, refund action |
+| K | Cards: Flutterwave settlement import, journal entries, the three reconciliation legs (10.9) | Report sections |
 
 Each phase ships on its own and leaves the books consistent.
+
+## 10. Card money (aggregator, Flutterwave)
+
+Status: **draft for review** (2026-11-27). Nothing in this section is built. It follows the decisions of Nov 27:
+Flutterwave's hosted checkout (v3 Standard), aggregator model (card money lands with us), Bank of Uganda licence
+assumed held (Q5). Figures marked *placeholder* are configurable and are confirmed at go-live (Flutterwave's rate,
+tax, the accountant's sign-off).
+
+### 10.1 What is different about card money
+
+Mobile money reaches our wallet within seconds and is final. Card money is neither:
+
+- **It arrives later, and net.** Flutterwave takes its fee (*placeholder* 4.8%, the published rate, plus VAT) and
+  settles the rest to our bank about a day later. Until then Flutterwave owes it to us.
+- **It can be taken back for months.** A cardholder can dispute a payment for up to about 180 days (scheme rules,
+  Stanbic's contract and DPO's reserve all say 180). Flutterwave takes the disputed amount from our balance at once
+  and returns it only if the dispute is won. Under the aggregator model we carry that for every merchant, even
+  after we have paid the merchant out.
+- **Refunds take money out again,** at the payer's or merchant's request (the refund API is gap 6; this section
+  covers only the books).
+
+So card money is **held** for a while before a merchant can be paid it, part of it is **kept back** for longer as a
+reserve against chargebacks, and a merchant can end up **owing** us after a chargeback.
+
+### 10.2 Decisions taken in this design
+
+| # | Decision | Why |
+|---|---|---|
+| C1 | **Every card payment is aggregated, whatever the merchant's mode.** A DIRECT merchant that takes cards gets a card account and a settlement account too, and is paid out its card money like an aggregator merchant. Card payments are made with the platform's Flutterwave account only; merchants never bring their own. The payment's `account_mode` is `AGGREGATOR` for every card payment. | Follows from the aggregator model. **Confirmed 2026-11-27:** no merchant processes its own cards; every card payment goes through the platform's Flutterwave account. |
+| C2 | **Card money goes into a third savings product, "Merchant card"** (`card-<m>`), not into the settlement account. Released money moves from there to `settle-<m>` once a day. | Holdback, reserve and chargebacks stay in one account, visible per merchant in Fineract. The settlement product, its "never overdrawn" rule and the payout code do not change: payouts still pay what is in `settle-<m>`. |
+| C3 | **The card account may be overdrawn**, like the billing product: a chargeback or refund is booked whatever the balance. The overdrawn part is a receivable (1310). | A chargeback happens whether or not the merchant has money with us; Fineract must never refuse to record it. The gateway prevents everything else (releases, payouts) from overdrawing it. |
+| C4 | **Our card fee is fixed when the payment succeeds and is not returned on a refund or chargeback** (*placeholder*, a setting). | Flutterwave keeps its own fee on a refund. Same rule as mobile money fees: fixed once, never recomputed. |
+| C5 | **The processor's side is booked as GL journal entries,** not on merchant accounts: Flutterwave's fee to us, its settlements to our bank, its chargeback fees. | These are between us and Flutterwave. Merchant balances only change by what the merchant is charged. |
+
+### 10.3 Chart of accounts additions (for the accountant)
+
+| Code | Name | Type | Used by |
+|---|---|---|---|
+| 1120 | Card processor receivable (Flutterwave) | Asset | Card deposits (payment type "Flutterwave card"); what Flutterwave holds for us until it settles |
+| 1310 | Merchant card receivable | Asset | Overdraft portfolio of the card product: merchants owing us after chargebacks or refunds |
+| 1950 | Card release clearing | Asset | Fund source of the daily release, out of `card-<m>` and into `settle-<m>`; 0 once every release and cover has both its steps booked |
+| 2120 | Merchant card balances held | Liability | Savings control of the card product |
+| 4110 | Card fee income | Income | Card fee charge on the card product |
+| 4310 | Chargeback fee income | Income | Chargeback fee passed on to the merchant, if any |
+| 5120 | Card processor charges | Expense | Flutterwave's fee per payment and its chargeback fees, from its settlement reports |
+
+Write-offs of uncollectable card receivables use 5900, like direct merchant fees.
+
+### 10.4 Fineract set-up additions
+
+- **Payment types:** "Flutterwave card" (fund source 1120), "Card release" (fund source 1950).
+- **Charges:** "Card fee", "Chargeback fee" (flat, specified due date, the gateway passes the amount, like the
+  others). "VAT on fees" is reused.
+- **Savings product "Merchant card"** (`MCRD`, `card-<m>`): cash based, no interest, overdraft allowed with a
+  backstop limit like billing, overdraft portfolio 1310, control 2120, fee income 4110, Chargeback fee → 4310,
+  VAT on fees → 2200, write-off 5900.
+- **The settlement product gains the "Card release" channel** (→ 1950), so a release deposit does not land in
+  suspense. This is the first change to an existing product: the bootstrap today only creates what is missing
+  (`FineractBootstrap.ensureProducts`). It must learn to add missing payment channel and charge mappings to an
+  existing product, which Fineract allows (Q8, answered).
+- The card account is opened when an admin turns cards on for the merchant (`merchants.cards_enabled`), by
+  `MerchantAccountsJob`, together with the settlement account if the merchant (DIRECT) has none.
+
+### 10.5 Fees
+
+- `merchant_fee_plans` and the platform defaults gain a payment method: a plan is per merchant, mode and method.
+  Card plans exist for `AGGREGATOR` only (C1).
+- *Placeholder* default card fee: **5.5%** of gross (Flutterwave's published 4.8% plus a margin), no minimum, no
+  cap; VAT as for other fees (off until VAT registration, Q4). Set at go-live, once Flutterwave's rate is
+  negotiated.
+- Flutterwave's default is for the payer to bear its charge. We switch that off on our account: the payer pays the
+  merchant's price, and the merchant pays our card fee.
+- The card fee is computed and stored on the payment when it succeeds (`payments.fee_amount`, `vat_amount`), in
+  every environment, like mobile money; only LIVE payments get an entry.
+
+### 10.6 What gets posted
+
+Same rules as section 3: one Fineract batch per booking, all or nothing, a stable key, and payments booked per
+day. New booking kinds:
+
+| Gateway event | Fineract calls | Books |
+|---|---|---|
+| **Card payments of a day** (`CARD_PAYMENT`, LIVE) | Deposit the day's gross to `card-<m>` (payment type "Flutterwave card"); add + pay card fee and VAT | Dr 1120, Cr 2120 gross; Dr 2120, Cr 4110 fee; Dr 2120, Cr 2200 VAT |
+| **Release** (`CARD_RELEASE`, daily per merchant) | Withdrawal from `card-<m>`, then deposit to `settle-<m>`, both payment type "Card release": two steps (see below) | Dr 2120, Cr 1950; Dr 1950, Cr 2100 |
+| **Cover** (`CARD_COVER`) when the card account is overdrawn and the settlement account has money | The reverse of a release, at most what is available in `settle-<m>` | Dr 2100, Cr 1950; Dr 1950, Cr 2120 |
+| **Refund** (`CARD_REFUND`) | Withdrawal from `card-<m>` (payment type "Flutterwave card") | Dr 2120, Cr 1120 |
+| **Chargeback opened** (`CHARGEBACK`) | Withdrawal from `card-<m>` of the disputed amount; then, as its own step, add + pay the chargeback fee if passed on | Dr 2120, Cr 1120; Dr 2120, Cr 4310 fee |
+| **Chargeback won** (`CHARGEBACK_REVERSAL`) | Deposit back to `card-<m>` (payment type "Flutterwave card"); the chargeback fee is not returned | Dr 1120, Cr 2120 |
+| **Flutterwave's fee** (from its settlement report, per day) | Journal entry | Dr 5120, Cr 1120 |
+| **Flutterwave settles to our bank** | Journal entry | Dr 1200, Cr 1120 |
+| **Flutterwave's chargeback fee to us** | Journal entry | Dr 5120, Cr 1120 |
+| **Uncollectable card receivable written off** | Journal entry, after approval | Dr 5900, Cr 1310 |
+
+Not posted: card payments that fail or expire, and anything in the TEST environment, as for mobile money.
+
+**Keys.** Day bookings use the existing format with product letter `C` and provider letter `W` (Flutterwave; `F`
+already means fee-only): `20261127-CW1-<merchant>`. The others follow the payout pattern: `rl-<yyyymmdd>-<merchant>`
+(release; the deposit side adds `-in`), `cv-<yyyymmdd>-<merchant>` (cover), `rf-<refund id>`, `cb-<dispute id>`,
+`cbr-<dispute id>`. All base64url ids, within the 42 characters of section 4.1. Journal entries carry the key as
+their reference number, which Fineract keeps unique (Q10): a repeat is refused, and the entry is found again by it,
+like a deposit by its external id.
+
+**Withdrawals are never batched with anything else.** Fineract does not roll back a withdrawal that is part of a
+batch (Q9), so a booking with a withdrawal is sent as steps, one Fineract call each, every step with its own
+external id (`<key>` for the withdrawal, `<key>-in` for the deposit) or `Idempotency-Key` (a fee). The booking
+records each step as it is accepted and resumes at the first step not done; a step Fineract already has is found
+by its external id, as today. Between the two steps of a release or cover the money sits in 1950, so the daily
+check allows 1950 to equal the releases and covers half-way through, and reports anything else, or a booking
+half-way for over 2 hours. Deposits with their fees (the card day booking, chargeback won) stay one batch, as for
+mobile money.
+
+**Order.** Bookings for one merchant's accounts go in order (section 4.2), and that now spans both accounts: a
+release is never sent before the card deposits it releases, and a payout never before the release it pays out.
+
+### 10.7 Holdback and reserve: what is released each day
+
+Card money is released from `card-<m>` to `settle-<m>` by a daily job, after the day's card bookings, per
+merchant. It releases what the card account holds beyond what must stay:
+
+```
+must stay = net card money of payments made in the last H days          (holdback)
+          + R% of net card money of payments made in the last D days     (rolling reserve)
+release   = max(0, card balance − must stay)
+```
+
+*Net* is gross less our card fee and VAT. *Card balance* is the live balance of section 4.3 (booked plus pending).
+Chargebacks and refunds lower the card balance, so they reduce or stop releases without any special rule, and a
+reserve released after D days funds a chargeback that comes later.
+
+| Setting | *Placeholder* default | Per merchant |
+|---|---|---|
+| Holdback H | 2 days (Flutterwave settles next day, plus a day's margin) | Yes |
+| Reserve R | 10% | Yes, including 0 |
+| Reserve period D | 120 days | Yes |
+
+Once Flutterwave settlements are imported (10.9), "held for H days" becomes "until Flutterwave has settled it to
+our bank", as section 6 already intends for mobile money: money is paid out only once it has reached us.
+
+**When the card account is overdrawn** (a chargeback larger than what is held), nothing is released, and the job
+books a **cover** from `settle-<m>`, at most what is available there for payout (section 6), so mobile money and
+earlier card earnings pay back the chargeback before they are paid out. What remains overdrawn is the merchant's
+debt (1310), shown on the merchant page and recovered from later card payments as they arrive; writing it off
+needs approval, as for direct merchant fees.
+
+A merchant whose cards are turned off keeps its card account until it is empty: the reserve is still released
+after D days, and chargebacks are still booked.
+
+### 10.8 Balances, payouts and statements
+
+- The merchant's balances (section 4.3) gain the card account: **held** (the card balance), of which **reserve** is
+  shown separately, and the date the next part becomes available.
+- **Available for payout** does not change: it is what is in `settle-<m>`, less payouts not booked and payouts in
+  an open batch. Released card money simply arrives there.
+- Statements gain card lines: each payment with its fee; each release, refund, chargeback and cover.
+- A DIRECT merchant taking cards (C1) needs payout details and appears in settlement batches. Its platform-fee
+  invoices are unchanged: card fees are deducted from card money, never invoiced.
+
+### 10.9 Reconciliation additions
+
+Section 7's three legs, for cards:
+
+1. **Flutterwave ↔ gateway:** every successful card payment is in Flutterwave's transactions for the day, at the
+   same amount, and the reverse; every refund and chargeback too. Uses Flutterwave's transactions and settlements
+   APIs (no file upload needed), daily.
+2. **Gateway ↔ Fineract:** the existing check covers the new booking kinds as they are (each posted booking exists
+   by `externalId` with its amount; each account's balance equals its bookings). Added: 1950 equals the releases and covers half-way through (normally 0), and every
+   journal entry the gateway sent exists.
+3. **Fineract ↔ Flutterwave:** the GL balance of 1120 equals what Flutterwave reports as not yet settled to us,
+   once its fees and chargebacks are booked.
+
+Differences go to the reconciliation report, as now.
+
+### 10.10 Gateway side
+
+- **Tables:** `card_disputes` (payment, amount, reason, state `OPEN` / `WON` / `LOST` / `ACCEPTED`, deadline,
+  chargeback fee, booking ids); `card_refunds` (payment, amount, processor reference, state); `merchant_card_terms`
+  (holdback H, reserve R, period D, null = platform default); `processor_settlements` (Flutterwave settlement id,
+  day, gross, fee, net, bank reference, booked journal entries).
+- `accounting_entries` / `accounting_bookings` gain the kinds `CARD_PAYMENT`, `CARD_RELEASE`, `CARD_COVER`,
+  `CARD_REFUND`, `CHARGEBACK`, `CHARGEBACK_REVERSAL`, and the product `MERCHANT_CARD`. Journal entries get their own
+  outbox rows (kind `JOURNAL_ENTRY`, no merchant account), sent by the same job.
+- `FineractPoster` gains stepped bookings (withdrawal, then deposit or fee, each its own call) and journal entries;
+  `accounting_bookings` gains the step reached (`steps_done`) and each step's Fineract transaction id.
+- `CardProcessor` gains refund, dispute listing and settlement listing (the adapter work of gap 1).
+- Disputes are recorded by an admin first (like payouts: the money is real, so a person confirms it), from
+  Flutterwave's dashboard or its chargeback API; automatic import later.
+- The migration that adds card accounting drops `ck_payments_card_test_only` (V13). The other TEST-only guards
+  (`CardPaymentService`, `Payment.createCard`, session creation) are lifted with the Flutterwave adapter, not before.
+
+### 10.11 Open points for this section
+
+| # | Question | Who |
+|---|---|---|
+| Q8 | ~~Can a payment channel mapping be added to an existing savings product?~~ **Yes** (2026-11-27): a channel can be added to a product and mapped to any GL account. The settlement product gains "Card release" → 1950. | Answered |
+| Q9 | ~~Does a batch with a withdrawal roll back as one?~~ **No** (2026-11-27): in Fineract a withdrawal in a batch is done independently and is not rolled back. Bookings with a withdrawal are sent as separate steps (10.6). | Answered |
+| Q10 | ~~Can a journal entry be sent twice safely and found again?~~ **Yes** (2026-11-27): Fineract keeps the reference number unique, so it is the journal entry's key. | Answered |
+| Q11 | Placeholders to confirm at go-live: card fee 5.5%, holdback 2 days, reserve 10% for 120 days, card fee kept on refunds, chargeback fee passed on at Flutterwave's charge. | You, at go-live |
+| Q12 | Accountant: Flutterwave's VAT on its fee (input VAT, if we are registered) is booked to 5120 with the fee until Q4 is answered. | Accountant |

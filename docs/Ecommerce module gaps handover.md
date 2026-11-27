@@ -46,7 +46,7 @@ Card payments work end to end today, but only against a mock processor and only 
 **What to build**
 
 1. A real adapter implementing `CardProcessor` (Flutterwave Standard if the recommendation stands): hosted payment, status check by our reference, webhook authentication, credentials for the platform and for direct merchants.
-2. Card accounting in Fineract: fee rates per method, the processor settling days later, chargebacks and a payout holdback. Extend `docs/accounting-design.md` first, as was done for mobile money.
+2. Card accounting in Fineract: fee rates per method, the processor settling days later, chargebacks and a payout holdback. **Designed Nov 27** in `docs/accounting-design.md`, section 10 (draft): a "Merchant card" savings account per merchant, a daily release to the settlement account after a holdback and a rolling reserve, chargebacks that may overdraw it, and Flutterwave's side as journal entries. Delivery phases H to K in section 9.
 3. Refunds: the interface notes "Refunds will be added here". Needed for chargebacks and for the storefront's paid-twice case.
 4. Lift the TEST-only guards once 1 and 2 are done: session creation, `CardPaymentService`, `Payment.createCard`, and the V13 constraint.
 5. Console: card fee plan and holdback on the merchant page, card lines in statements and reconciliation. Hand over as UI briefs.
