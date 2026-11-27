@@ -180,7 +180,7 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
 |---|---|
 | Platform fee | 0.5% of the gross amount of each SUCCESSFUL LIVE payment |
 | Minimum / cap per payment | UGX 100 / UGX 2,500 |
-| Monthly minimum | Off (UGX 50,000 available) |
+| Monthly minimum | None (decided 2026-11-27: not wanted) |
 | Rounding | Half up to the whole shilling |
 | Billing period | Calendar month, Africa/Kampala |
 | Invoice | Issued on the 1st, due in 14 days |
@@ -199,7 +199,7 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
   merchant (`merchant_billing`) and re-checked every 5 minutes and after each invoice payment, so initiation only
   reads one row. Only LIVE initiation is blocked.
 - Not built yet: reminders by email or SMS (no channel exists; the portal shows what is due and when), the
-  monthly minimum (off by default), and EFRIS fiscalisation (the invoice has the fields, set by hand).
+  EFRIS fiscalisation (the invoice has the fields, set by hand).
 - Invoices carry fields for EFRIS (fiscal document number, verification code), filled once the EFRIS integration
   exists.
 
@@ -221,7 +221,8 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
   wait for their day to be booked.
 - A paid payout books a Fineract withdrawal (`po-<line>` key, payment type bank transfer or MTN disbursement),
   through the booking job; the daily check verifies it, and the balance check counts it.
-- No payout fee yet (the `Payout fee` charge exists, unused). No Airtel wallet payouts: there is no Airtel
+- No payout fee yet (the `Payout fee` charge exists, unused). **Decided 2026-11-27:** payout fees are passed on,
+  deducted from the payout and booked with this charge, once disbursements are automated. No Airtel wallet payouts: there is no Airtel
   disbursement wallet in the chart of accounts.
 
 ## 7. Reconciliation
@@ -249,12 +250,12 @@ Differences go to the reconciliation report (as today) and, once explained, are 
 
 | # | Question | Who |
 |---|---|---|
-| Q1 | Does the chart of accounts above match how you want to report? Codes and names are placeholders. | Accountant |
+| Q1 | Does the chart of accounts above match how you want to report? Codes and names are placeholders. Signed off before go-live; not a blocker for building (2026-11-27). | Accountant |
 | Q2 | ~~Can a savings charge post VAT to a liability account?~~ **Yes** (phase A spike): the product maps the "VAT on fees" charge to 2200, and paying it books Dr 2100 / Cr 2200. | Answered |
 | Q3 | ~~Does posting stay fast as a savings account fills up?~~ **No** (phase C load test, see 8.1): we book per day instead. | Answered |
-| Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? | Tax adviser |
-| Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). | Legal |
-| Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. | You |
+| Q4 | Does excise duty apply to our fees? Is the fee a VAT-exempt financial service? Answered by go-live; until then VAT and excise are configurable placeholders (VAT off, excise 0) (2026-11-27). | Tax adviser |
+| Q5 | Bank of Uganda licence and trust account for aggregator mode; whether the trust account is the settlement bank account (1200). Now also for cards: aggregator model with Flutterwave chosen 2026-11-27. **Working assumption (2026-11-27): we hold the licence**, covering card aggregation, and 1200 is the trust account; documents confirmed at go-live. | Legal |
+| Q6 | Production Fineract: same 1.16.x, its URL, tenant and a service user with only the permissions the gateway needs. Supplied at go-live; the connection is set under Settings. | You |
 | Q7 | Payouts: bank only, or wallets too? Who may change a merchant's payout details? **Confirmed 2026-11-23** (as built in phase G): bank and MTN wallet; admins only, with history, and a second admin approves each batch. Revisit if requirements change. | You |
 
 ### 8.1 Q3: why payments are booked per day

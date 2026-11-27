@@ -2,7 +2,7 @@
 
 Nov 27, 2026 · @Wilfred
 
-Seven gaps stand between what is built and the six items specified for the ecommerce module. Two are large (a real card processor, PayPal); the rest extend features that already work. Each section below says what exists, what to build, where in the code to start, and what the business must decide first.
+Seven gaps stand between what is built and the six items specified for the ecommerce module. One is large (a real card processor); PayPal (gap 2) and self sign-up (gap 7) were dropped on Nov 27; the rest extend features that already work. Each section below says what exists, what to build, where in the code to start, and what the business must decide first.
 
 This is the one working list of pending work. On Nov 27 it was checked against the gateway code and merged with the gateway's own list of open items (README "Not yet" notes, `docs/accounting-design.md` open questions Q1 to Q7 and section 8.1). The gateway file, class, migration and account references below were all found as stated.
 
@@ -19,13 +19,13 @@ Nothing is half-built in the gateway. As of Nov 27, 2026:
 
 | # | Gap | Spec item | Size | Repository | Blocked on a decision? |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Real card processor (Visa, Mastercard) and the books for card money | 2 | Large | Gateway, then console and storefront | Yes: processor and commercial model |
-| 2 | PayPal | 2 | Unknown until scoped | Gateway | Yes: whether it is feasible for a Ugandan business |
-| 3 | Automatic payouts, Airtel wallet payouts | 4 | Medium | Gateway, console | Yes: disbursement product with MTN / the bank |
+| 1 | Real card processor (Visa, Mastercard) and the books for card money | 2 | Large | Gateway, then console and storefront | No: Flutterwave, aggregator model; rate is a go-live input |
+| 2 | PayPal | 2 | Dropped (Nov 27) | None | Decided: drop or reword in the specification |
+| 3 | Automatic payouts, Airtel wallet payouts | 4 | Medium | Gateway, console | No: disbursement products are go-live inputs, build on the MTN sandbox |
 | 4 | Provider statement import (third leg of reconciliation) | 5 | Medium | Gateway, console | No |
-| 5 | EFRIS fiscal invoices, invoice reminders | 5 | Medium | Gateway | Partly: VAT and excise questions |
+| 5 | EFRIS fiscal invoices, invoice reminders | 5 | Medium | Gateway | No: tax answers are go-live inputs, placeholders until then |
 | 6 | Storefront: webhooks, refunds, QR codes off the till, several merchants | 1, 3 | Small to medium each | Storefront, gateway for refunds | No |
-| 7 | Merchant self sign-up | 6 | Small to medium | Gateway, console | Yes: is it wanted? |
+| 7 | Merchant self sign-up | 6 | Dropped (Nov 27) | None | Decided: operator onboarding only |
 
 Spec items: 1 digital payments, 2 payment gateways (Visa, Mastercard, PayPal), 3 QR and POS, 4 merchant wallets and payouts, 5 invoicing and reconciliation, 6 merchant account management. The coverage table is section 8 of the walkthrough PDF.
 
@@ -54,15 +54,17 @@ Card payments work end to end today, but only against a mock processor and only 
 
 **Decisions needed first**
 
-- **Which processor**, and its negotiated rate. The only published Uganda rate found was Flutterwave's 4.8%.
-- **The commercial model.** If card money lands with us (aggregator), we become a payment facilitator under Visa and Mastercard rules and carry merchants' chargebacks for up to 180 days. If each merchant holds its own processor account (direct), we only route. The research report says this decision matters more than the choice of processor.
-- **Licensing.** Legal advice on the Bank of Uganda licence class for card acquiring (accounting design, open question Q5).
+- **Which processor: decided Nov 27, Flutterwave** (hosted checkout, v3 Standard). Still open: the negotiated rate. The only published Uganda rate found was 4.8%.
+- **The commercial model: decided Nov 27, aggregator.** Card money lands with us: we become a payment facilitator under Visa and Mastercard rules and carry merchants' chargebacks for up to 180 days. So the card accounting design must cover the processor's settlement lag, a chargeback reserve or payout holdback per merchant, and recovering chargebacks from merchant balances. Only the platform's Flutterwave credentials are needed, not per-merchant ones.
+- **Licensing.** Working assumption (Nov 27): we hold the Bank of Uganda licence, and it covers card aggregation. The documents are confirmed at go-live (accounting design, Q5).
 
 **Done when** a LIVE card payment by Visa and by Mastercard succeeds through the real processor, is booked in Fineract with its fee, appears in the nightly check, and can be refunded.
 
 ## Gap 2: PayPal
 
-Nothing exists for PayPal: the name does not appear in the gateway or console code, and it was not part of the card processor research. This gap needs scoping before it can be estimated.
+**Decided Nov 27: drop PayPal, or reword the spec item** (for example "international cards through the card processor", which gap 1 covers). PayPal is not built and no work is planned. The notes below are kept for reference if it is ever reopened.
+
+Nothing exists for PayPal: the name does not appear in the gateway or console code, and it was not part of the card processor research.
 
 **To find out first**
 
@@ -92,10 +94,10 @@ Payouts are calculated, approved and booked by the gateway, but the money itself
 4. Optional: a payout the merchant requests from the portal, within what is available.
 5. Console: show the sending state on each line, and a retry for failed lines. Hand over as a UI brief.
 
-**Decisions needed first**
+**Decisions and go-live inputs**
 
-- Whether we have, or will get, the MTN Disbursements product and an Airtel disbursement account, and a funded float for each.
-- Whether payout fees are passed on to merchants (the charge exists, unused).
+- The MTN Disbursements product and an Airtel disbursement account, each with a funded float: go-live inputs. Build against the MTN sandbox.
+- Payout fees: **decided Nov 27, passed on to the merchant.** The provider's disbursement fee is deducted from the payout, so the merchant receives the net amount; book it with the existing, unused `Payout fee` charge (income 4300). Still to find out: the fee per disbursement from MTN and Airtel.
 
 **Done when** an approved batch line to an MTN wallet is paid without anyone leaving the console, and the withdrawal appears in Fineract and passes the nightly check.
 
@@ -132,14 +134,15 @@ Platform-fee invoices to direct merchants are generated automatically each month
 **What to build**
 
 1. EFRIS integration: submit each issued invoice to URA and store the fiscal document number and verification code it returns, with retries and a visible state when submission fails.
-2. Reminders by email or SMS before the due date, at the due date and during grace. No sending channel exists in the gateway today, so this starts with choosing and wiring one.
-3. The monthly minimum fee, if the business wants it. It is in the accounting design (off, UGX 50,000 suggested) but not built.
+2. Reminders by email and SMS before the due date, at the due date and during grace. No sending channel exists in the gateway today, so this starts with wiring one: **decided Nov 27, email and SMS behind provider adapters, chosen and configured by an admin under Settings.** SMTP (email) and Africa's Talking (SMS) are the first implementations; others (for example an email API such as SES or SendGrid, or another SMS aggregator) can be added behind the same interface. Follow the Fineract connection settings (V16, brief 0016): the environment gives the defaults, secrets are stored encrypted, and a test send runs before a change is saved.
 
-**Decisions needed first**
+The monthly minimum fee: **decided Nov 27, not wanted.** Merchants are invoiced only the fees they earned; nothing to build.
 
-- Tax adviser: does excise duty apply to our fees, and are they a VAT-exempt financial service? (Accounting design, open question Q4.) This sets what goes on the invoice.
-- Whether we are VAT-registered and have EFRIS credentials.
-- Which email or SMS provider to use.
+**Go-live inputs (not blockers)**
+
+- Tax adviser: excise duty on our fees, and whether they are a VAT-exempt financial service (Q4). Until then the invoice's VAT and excise lines are configurable placeholders (VAT off, excise 0).
+- VAT registration and EFRIS credentials. Build against URA's EFRIS test environment with placeholder credentials.
+- Accounts with the chosen email and SMS providers, entered under Settings.
 
 A related limit in the storefront: Depot Ledger's invoices and receipts for sales orders are not fiscal documents either. A shop that must issue EFRIS invoices to its own customers still does so from its accounting system. Whether the module should cover that is a scope question for the stakeholders.
 
@@ -166,14 +169,14 @@ One housekeeping item for the same team:
 
 Merchant account management is complete for an operator-led service: an admin creates each merchant, sets its mode, limits and fees, issues its keys and creates its portal login. A business cannot apply by itself.
 
-**Self sign-up, if wanted:** a public application form on the console, a pending state for the merchant, a review step for an admin (with whatever documents compliance requires), and an email to the applicant. The gateway has no email channel yet (the same dependency as invoice reminders in gap 5). Decide first whether the business wants open sign-up at all; many gateways onboard by hand at this stage.
+**Self sign-up: decided Nov 27, not wanted.** Merchants are onboarded by an operator only, as today. Nothing to build; spec item 6 is covered by operator-led onboarding.
 
 **Going live is not a code gap, but it gates spec item 1.** The mobile money adapters are built; these are still needed:
 
 - Production credentials for MTN MoMo Collections and Airtel Money collections, and the Airtel callback URL registered in its portal.
 - A public HTTPS address for the gateway (`PUBLIC_BASE_URL`) and for the payer page (`CHECKOUT_PUBLIC_BASE_URL`), behind a proxy that sets `X-Forwarded-For`.
 - A production Fineract with a service user limited to what the gateway needs (accounting design, Q6), and the accountant's sign-off on the chart of accounts (Q1).
-- The Bank of Uganda licence position confirmed (Q5).
+- The Bank of Uganda licence documents on file (Q5; assumed held).
 - The production checklist in the gateway README: a stable `ENCRYPTION_KEY`, the first admin password changed and `ADMIN_PASSWORD` unset, JSON logs, a metrics scrape token and alerts, database backups, the simulator off.
 - A retention plan for the `payment_events` and `webhook_outbox` tables, which grow steadily. Nothing prunes them today.
 - One end-to-end test against the MTN sandbox and Airtel UAT before the first live payment. I found setup steps for both, but no record in the repositories of a completed sandbox run.
@@ -192,29 +195,36 @@ The repositories already have a working handover convention. Use it, so each gap
 
 - **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0017). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
-- **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` and have the accountant review it first.
+- **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
 **Suggested order**
 
-1. Going live for mobile money (gap 7 checklist): it puts spec items 1, 3, 4, 5 and 6 into real use with no new features.
-2. Storefront webhooks (gap 6): small, and removes the main weakness of the demo flow.
-3. Card processor decisions, then the adapter and card accounting (gap 1): the largest gap against the specification.
-4. Provider statement import (gap 4), then automatic payouts (gap 3), which should rely on it.
-5. EFRIS and reminders (gap 5).
-6. PayPal (gap 2) and self sign-up (gap 7), once scoped and confirmed as wanted.
+1. Storefront webhooks (gap 6): small, and removes the main weakness of the demo flow.
+2. Card accounting design, then the Flutterwave adapter (gap 1): the largest gap against the specification.
+3. Provider statement import (gap 4), then automatic payouts (gap 3), which should rely on it.
+4. Messaging providers in Settings, then reminders and EFRIS (gap 5).
+5. Going live (gap 7 checklist): fill in the go-live inputs below.
 
-**Decisions for the business, in one place**
+**Decided (Nov 27)**
 
-Q numbers are the open questions in `docs/accounting-design.md`, section 8. Record each answer there too.
+- Cards: Flutterwave, aggregator model (gap 1)
+- PayPal: dropped, or the spec item reworded (gap 2)
+- Payout fees passed on to merchants, deducted from the payout (gap 3)
+- No monthly minimum fee (gap 5)
+- Email and SMS through providers chosen in Settings; SMTP and Africa's Talking first (gap 5)
+- Operator onboarding only, no self sign-up (gap 7)
 
-- [ ] Card processor, negotiated rate, and aggregator or direct model for card money (gap 1)
-- [ ] Legal view on the Bank of Uganda licence and trust account, for the current service and for cards (gaps 1, 7; Q5)
-- [ ] PayPal: feasible for a Ugandan business, and what the specification means by it (gap 2)
-- [ ] MTN and Airtel disbursement products and float; pass payout fees on or not (gap 3)
-- [ ] VAT registration, excise on fees and whether they are VAT-exempt, EFRIS credentials (gap 5; Q4)
-- [ ] Monthly minimum fee: wanted or not (gap 5)
-- [ ] Email or SMS provider (gaps 5, 7)
-- [ ] Open merchant sign-up, or operator onboarding only (gap 7)
-- [ ] Accountant's sign-off on the chart of accounts; codes and names are placeholders (gap 7; Q1)
-- [ ] Production Fineract: version, URL, tenant and a limited service user (gap 7; Q6)
-- [ ] Production credentials for MTN MoMo Collections and Airtel Money (gap 7)
+**Go-live inputs, not blockers**
+
+Decided Nov 27: these are answered or supplied at go-live. Build against the working assumption, with placeholders that can be changed without code (settings, environment, or Fineract set-up), and fill them in at go-live. Q numbers are the open questions in `docs/accounting-design.md`, section 8; record each answer there too.
+
+| Input | Working assumption until go-live | Gap, Q |
+| --- | --- | --- |
+| Bank of Uganda licence and trust account | We hold the licence, for mobile money and card aggregation; the settlement bank account (1200) is the trust account | 1, 7; Q5 |
+| VAT registration, excise on fees, VAT-exempt or not, EFRIS credentials | Placeholders: the VAT line stays configurable (off), excise as a configurable rate (0), EFRIS against URA's test environment with placeholder credentials | 5; Q4 |
+| Chart of accounts sign-off | Current codes and names are placeholders; the accountant signs off before go-live | 7; Q1 |
+| Production Fineract (version, URL, tenant, limited service user) | Local Fineract 1.16.1; the connection is already changeable under Settings | 7; Q6 |
+| MTN MoMo and Airtel Money production credentials | Sandbox and UAT | 7 |
+| MTN and Airtel disbursement products, float and fees | MTN Disbursements sandbox; Airtel to follow; fee per payout configurable | 3 |
+| Flutterwave negotiated rate | 4.8% (published rate), configurable per fee plan | 1 |
+| Messaging accounts (SMTP, Africa's Talking or alternatives) | Configured in Settings; nothing is sent until a provider is set | 5 |
