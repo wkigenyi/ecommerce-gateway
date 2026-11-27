@@ -129,6 +129,22 @@ gateway:
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
+    flutterwave:
+      # Card payments through Flutterwave's hosted checkout (v3 Standard), on the platform's Flutterwave account.
+      # TEST payments use the test keys (when the mock is off), LIVE payments the live keys. Keys are go-live inputs.
+      enabled: ${FLUTTERWAVE_ENABLED:false}
+      base-url: ${FLUTTERWAVE_BASE_URL:https://api.flutterwave.com}
+      test-secret-key: ${FLUTTERWAVE_TEST_SECRET_KEY:}
+      # The secret hash set under Settings > Webhooks on the Flutterwave dashboard, sent back in 'verif-hash'.
+      test-webhook-hash: ${FLUTTERWAVE_TEST_WEBHOOK_HASH:}
+      live-secret-key: ${FLUTTERWAVE_LIVE_SECRET_KEY:}
+      live-webhook-hash: ${FLUTTERWAVE_LIVE_WEBHOOK_HASH:}
+      # Flutterwave requires a customer email; the payer page does not ask for one, so this is sent.
+      customer-email: ${FLUTTERWAVE_CUSTOMER_EMAIL:}
+      # Fetch settlements and chargebacks from the live account every night.
+      settlement-sync: ${FLUTTERWAVE_SETTLEMENT_SYNC:true}
+      connect-timeout: 5s
+      read-timeout: ${FLUTTERWAVE_READ_TIMEOUT:30s}
   fineract:
     # Accounting source of record (Apache Fineract 1.16.x). See docs/accounting-design.md.
     enabled: ${FINERACT_ENABLED:false}

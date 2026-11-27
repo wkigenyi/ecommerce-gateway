@@ -23,6 +23,11 @@ import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.common.id.Ids;
+import com.mobilemoney.gateway.payment.CardProcessorSelector;
+import com.mobilemoney.gateway.payment.Payment;
+import com.mobilemoney.gateway.payment.PaymentRepository;
+import com.mobilemoney.gateway.provider.ProviderException;
+import com.mobilemoney.gateway.provider.card.CardProcessor;
 
 /**
  * Card money that goes back (docs/accounting-design.md 10.6), recorded by an admin: a <b>refund</b> once it was
@@ -60,24 +65,54 @@ public class CardDisputes {
     public record PaymentAdjustments(UUID paymentId, long amount, long remaining, List<Refund> refunds,
                                      List<Dispute> disputes) {}
 
-    private record CardPayment(UUID id, UUID merchantId, long amount, String currency, boolean live) {}
+    private record CardPayment(UUID id, UUID merchantId, long amount, String currency, boolean live,
+                               boolean simulated, String processorTransactionId) {}
 
     private final JdbcClient jdbc;
     private final AccountingBookings bookings;
+    private final PaymentRepository payments;
+    private final CardProcessorSelector processors;
     private final GatewayProperties props;
     private final Clock clock;
 
-    public CardDisputes(JdbcClient jdbc, AccountingBookings bookings, GatewayProperties props, Clock clock) {
+    public CardDisputes(JdbcClient jdbc, AccountingBookings bookings, PaymentRepository payments,
+                        CardProcessorSelector processors, GatewayProperties props, Clock clock) {
         this.jdbc = jdbc;
         this.bookings = bookings;
+        this.payments = payments;
+        this.processors = processors;
         this.props = props;
         this.clock = clock;
     }
 
+    /**
+     * Records a refund. With {@code send}, the processor is asked to make it first (with the payment row locked, so
+     * two refunds cannot pass the limit together); its refund id becomes the processor reference. Without, it was
+     * made on the processor's dashboard. A simulated payment's refund is only recorded.
+     */
     @Transactional
-    public Refund refund(UUID paymentId, long amount, String reason, String processorReference, String by) {
+    public Refund refund(UUID paymentId, long amount, String reason, String processorReference, boolean send,
+                         String by) {
         CardPayment p = lockCardPayment(paymentId);
         requireWithin(p, amount, "refund");
+        if (send && !p.simulated()) {
+            Payment payment = payments.findById(paymentId).orElseThrow();
+            CardProcessorSelector.Selection s = processors.selectFor(payment);
+            CardProcessor.Refund made;
+            try {
+                made = s.adapter().refund(p.processorTransactionId(), amount, required(reason, "reason"),
+                        s.credentials());
+            } catch (UnsupportedOperationException e) {
+                throw new ApiException(ErrorCode.CONFLICT, e.getMessage()
+                        + "; refund on its dashboard and record it with sendToProcessor false");
+            } catch (ProviderException e) {
+                throw new ApiException(e.kind() == ProviderException.Kind.UNAVAILABLE ? ErrorCode.PROVIDER_UNAVAILABLE
+                        : ErrorCode.PROVIDER_REJECTED, e.getMessage());
+            }
+            log.info("{} refunded {} of payment {} (refund {}, {})", payment.getProvider(), amount, paymentId,
+                    made.refundId(), made.status());
+            processorReference = blankToNull(processorReference) == null ? made.refundId() : processorReference;
+        }
         UUID id = Ids.newId();
         Long bookingId = null;
         if (p.live()) {
@@ -199,6 +234,13 @@ public class CardDisputes {
                 .query(CardDisputes::dispute).list();
     }
 
+    /** The dispute recorded for a processor's chargeback id, if any. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Dispute> byProcessorReference(UUID paymentId, String processorReference) {
+        return jdbc.sql(DISPUTE_SELECT + " where d.payment_id = :p and d.processor_reference = :ref")
+                .param("p", paymentId).param("ref", processorReference).query(CardDisputes::dispute).optional();
+    }
+
     @Transactional(readOnly = true)
     public Dispute disputeById(UUID id) {
         return jdbc.sql(DISPUTE_SELECT + " where d.id = :id").param("id", id).query(CardDisputes::dispute).optional()
@@ -215,7 +257,9 @@ public class CardDisputes {
 
     private CardPayment cardPayment(UUID paymentId, boolean lock) {
         CardPayment p = jdbc.sql("""
-                        select id, merchant_id, amount, currency, method, status, environment, simulated from payments
+                        select id, merchant_id, amount, currency, method, status, environment, simulated,
+                               provider_transaction_id
+                        from payments
                         where id = :id
                         """ + (lock ? " for update" : ""))
                 .param("id", paymentId)
@@ -229,7 +273,8 @@ public class CardDisputes {
                     }
                     return new CardPayment(rs.getObject("id", UUID.class), rs.getObject("merchant_id", UUID.class),
                             rs.getLong("amount"), rs.getString("currency"),
-                            "LIVE".equals(rs.getString("environment")) && !rs.getBoolean("simulated"));
+                            "LIVE".equals(rs.getString("environment")) && !rs.getBoolean("simulated"),
+                            rs.getBoolean("simulated"), rs.getString("provider_transaction_id"));
                 })
                 .optional()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "No such payment"));

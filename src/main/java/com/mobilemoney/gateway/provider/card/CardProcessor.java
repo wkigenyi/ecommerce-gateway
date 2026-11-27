@@ -2,6 +2,7 @@ package com.mobilemoney.gateway.provider.card;
 
 import java.util.Optional;
 
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.provider.ProviderCredentials;
 import com.mobilemoney.gateway.provider.ProviderException;
@@ -20,7 +21,6 @@ import com.mobilemoney.gateway.provider.ProviderException;
  *
  * <p>Implementations must be safe to call outside a DB transaction, must not log or keep request or response
  * bodies (they can carry card details), and must hand on nothing about a card except {@link CardDetails}.
- * Refunds will be added here.
  */
 public interface CardProcessor {
 
@@ -34,6 +34,25 @@ public interface CardProcessor {
     default Optional<ProviderCredentials> platformCredentials() {
         return Optional.empty();
     }
+
+    /** As {@link #platformCredentials()}, for payments of one environment (test and live keys differ). */
+    default Optional<ProviderCredentials> platformCredentials(ApiEnvironment environment) {
+        return platformCredentials();
+    }
+
+    /**
+     * Gives money back to the payer, all or part of a successful charge ({@code processorTransactionId}). Returns
+     * the processor's id for the refund. Processors without a refund API throw {@link UnsupportedOperationException}.
+     *
+     * @throws ProviderException when the processor refused or could not be asked; then nothing was refunded, or it
+     *         is unknown (a timeout), and the processor's dashboard says which
+     */
+    default Refund refund(String processorTransactionId, long amount, String comment, ProviderCredentials credentials) {
+        throw new UnsupportedOperationException(code() + " cannot refund through the gateway");
+    }
+
+    /** A refund the processor accepted. */
+    record Refund(String refundId, String status) {}
 
     /**
      * Asks the processor for a hosted payment page.

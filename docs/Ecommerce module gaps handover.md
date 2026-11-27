@@ -58,6 +58,8 @@ Card payments work end to end today, but only against a mock processor and only 
 - **The commercial model: decided Nov 27, aggregator.** Card money lands with us: we become a payment facilitator under Visa and Mastercard rules and carry merchants' chargebacks for up to 180 days. So the card accounting design must cover the processor's settlement lag, a chargeback reserve or payout holdback per merchant, and recovering chargebacks from merchant balances. Only the platform's Flutterwave credentials are needed, not per-merchant ones.
 - **Licensing.** Working assumption (Nov 27): we hold the Bank of Uganda licence, and it covers card aggregation. The documents are confirmed at go-live (accounting design, Q5).
 
+**Status (Nov 27):** built. The Flutterwave adapter (`provider/card/flutterwave`) creates the hosted page, reads the status by `tx_ref`, authenticates webhooks by `verif-hash`, refunds through Flutterwave, and imports settlements and chargebacks every night; the TEST-only guards are gone, so a gateway with Flutterwave's LIVE keys takes LIVE card payments (UI brief 0021). Tested against a stand-in of Flutterwave's documented v3 API; not yet against Flutterwave's sandbox, which needs a test account (go-live input).
+
 **Done when** a LIVE card payment by Visa and by Mastercard succeeds through the real processor, is booked in Fineract with its fee, appears in the nightly check, and can be refunded.
 
 ## Gap 2: PayPal
@@ -193,7 +195,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0021). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0022). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
@@ -227,4 +229,5 @@ Decided Nov 27: these are answered or supplied at go-live. Build against the wor
 | MTN MoMo and Airtel Money production credentials | Sandbox and UAT | 7 |
 | MTN and Airtel disbursement products, float and fees | MTN Disbursements sandbox; Airtel to follow; fee per payout configurable | 3 |
 | Flutterwave negotiated rate | 4.8% (published rate), configurable per fee plan | 1 |
+| Flutterwave account: test and live secret keys, webhook secret hashes, customer email, webhook URL set on the dashboard, merchant bears the fee, "Disable preferred payment methods" off, UGX card collection and next-day UGX settlement confirmed | Adapter built and tested against a stand-in of the documented v3 API; a sandbox run with test keys before go-live | 1 |
 | Messaging accounts (SMTP, Africa's Talking or alternatives) | Configured in Settings; nothing is sent until a provider is set | 5 |

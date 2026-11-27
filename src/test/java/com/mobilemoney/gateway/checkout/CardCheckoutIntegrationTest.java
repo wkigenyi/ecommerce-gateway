@@ -655,11 +655,8 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("CHECKOUT_UNAVAILABLE"));
         assertThat(paymentCount(idOf(session))).isZero();
 
-        // ...and the payment cannot be built. (The table no longer refuses a LIVE card payment: card money has its
-        // books since V18. Only the code does, until there is a real card processor.)
-        assertThatThrownBy(() -> Payment.createCard(new Payment.NewCardPayment(UUID.fromString(merchant.id()),
-                ApiEnvironment.LIVE, AccountMode.AGGREGATOR, ProviderCode.MOCK, false, 1000, "UGX", "ref", "key",
-                "hash", null, null, null), Instant.now())).isInstanceOf(IllegalStateException.class);
+        // (Card money has its books, and a gateway with Flutterwave's LIVE keys takes LIVE card payments: see
+        // FlutterwaveCardIntegrationTest. This one has none.)
     }
 
     @Test

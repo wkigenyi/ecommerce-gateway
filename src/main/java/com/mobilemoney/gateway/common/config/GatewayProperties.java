@@ -195,7 +195,30 @@ public record GatewayProperties(
             /* Parallel provider status calls per run. */
             @DefaultValue("8") int concurrency) {}
 
-    public record Providers(Mock mock, Mtn mtn, Airtel airtel) {}
+    public record Providers(Mock mock, Mtn mtn, Airtel airtel, Flutterwave flutterwave) {}
+
+    /**
+     * Flutterwave's hosted checkout (v3 Standard) for card payments, with the platform's own Flutterwave account:
+     * card money is always aggregated, so merchants bring no keys. TEST payments use the test keys and LIVE ones the
+     * live keys, so one deployment can take both; a payment of an environment without keys is refused.
+     *
+     * @param testWebhookHash the secret hash set on the Flutterwave dashboard (Settings > Webhooks) for the test
+     *                        account; Flutterwave sends it in {@code verif-hash}
+     * @param customerEmail   Flutterwave requires a customer email; the checkout page does not ask the payer for one,
+     *                        so the platform's is sent (a go-live input)
+     * @param settlementSync  fetch settlements and chargebacks from Flutterwave every night (LIVE account)
+     */
+    public record Flutterwave(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("https://api.flutterwave.com") String baseUrl,
+            String testSecretKey,
+            String testWebhookHash,
+            String liveSecretKey,
+            String liveWebhookHash,
+            String customerEmail,
+            @DefaultValue("true") boolean settlementSync,
+            @DefaultValue("5s") Duration connectTimeout,
+            @DefaultValue("30s") Duration readTimeout) {}
 
     /** Simulator used for TEST-environment payments when enabled. See MockProvider for scripted numbers. */
     public record Mock(

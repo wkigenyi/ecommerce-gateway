@@ -113,9 +113,21 @@ the gateway never accepts, stores or logs a card number, expiry or security code
 digits the processor reports. Only a **mock card processor** exists so far (`provider/card/mock`), behind the
 `CardProcessor` adapter interface a real one will implement.
 
-- **TEST keys only**, until the Flutterwave adapter exists: session creation, `CardPaymentService` and
-  `Payment.createCard` refuse LIVE card payments. The books for card money are built (docs/accounting-design.md,
-  section 10; the database no longer refuses them, V18):
+- **Flutterwave** (`provider/card/flutterwave`): its hosted checkout (v3 Standard) on the platform's own account,
+  `FLUTTERWAVE_ENABLED=true` with `FLUTTERWAVE_TEST_SECRET_KEY` / `FLUTTERWAVE_TEST_WEBHOOK_HASH` for TEST payments
+  (when the mock is off) and `FLUTTERWAVE_LIVE_SECRET_KEY` / `FLUTTERWAVE_LIVE_WEBHOOK_HASH` for LIVE ones, plus
+  `FLUTTERWAVE_CUSTOMER_EMAIL` (Flutterwave requires one; the payer page does not ask). Without LIVE keys, LIVE
+  card payments are refused (`CARD_PAYMENTS_TEST_ONLY`). On the Flutterwave dashboard: the webhook URL is
+  `PUBLIC_BASE_URL/callbacks/cards/flutterwave` with the secret hash above, the merchant (not the customer) bears
+  the fee, and "Disable preferred payment methods" is off (else `payment_options: card` is ignored).
+  - The page is created with our reference as `tx_ref`, card only, lasting as long as the payment waits. The
+    status is read by `tx_ref` (`verify_by_reference`); a declined card stays PENDING (the payer may try another)
+    and the payment expires if nobody pays. Webhooks (`charge.completed`, `verif-hash`) are only a reason to check.
+  - Refunds go to Flutterwave by default (`sendToProcessor`, its refund id kept as the reference).
+  - Every night (02:30 Kampala, `FLUTTERWAVE_SETTLEMENT_SYNC`) the live account's settlements of the last 7 days
+    are recorded and its chargebacks of the last 60 days opened or resolved; `POST /api/admin/disputes/{id}/respond`
+    accepts or declines one at Flutterwave.
+- The books for card money (docs/accounting-design.md, section 10):
   - Card money is always aggregated, whatever the merchant's mode: every card payment is `AGGREGATOR`, uses the
     platform's processor account, and turning cards on queues the merchant's `MERCHANT_CARD` account (and
     `MERCHANT_SETTLEMENT` if it has none).

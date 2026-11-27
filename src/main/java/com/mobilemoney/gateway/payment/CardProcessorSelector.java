@@ -37,7 +37,7 @@ public class CardProcessorSelector {
         if (env == ApiEnvironment.TEST && registry.mock().isPresent()) {
             return simulated();
         }
-        return real(registry.real().orElseThrow(CardProcessorSelector::notEnabled));
+        return real(registry.real().orElseThrow(CardProcessorSelector::notEnabled), env);
     }
 
     /** For an existing payment (status checks, notifications), using the processor it was created with. */
@@ -45,7 +45,7 @@ public class CardProcessorSelector {
         if (p.isSimulated()) {
             return simulated();
         }
-        return real(registry.find(p.getProvider()).orElseThrow(CardProcessorSelector::notEnabled));
+        return real(registry.find(p.getProvider()).orElseThrow(CardProcessorSelector::notEnabled), p.getEnvironment());
     }
 
     private Selection simulated() {
@@ -54,9 +54,10 @@ public class CardProcessorSelector {
         return new Selection(mock, new ProviderCredentials.None(ProviderCode.MOCK), true);
     }
 
-    private static Selection real(CardProcessor adapter) {
-        ProviderCredentials creds = adapter.platformCredentials().orElseThrow(() -> new ApiException(
-                ErrorCode.PROVIDER_NOT_CONFIGURED, "Platform " + adapter.code() + " credentials are not configured"));
+    private static Selection real(CardProcessor adapter, ApiEnvironment env) {
+        ProviderCredentials creds = adapter.platformCredentials(env).orElseThrow(() -> new ApiException(
+                ErrorCode.PROVIDER_NOT_CONFIGURED, "Platform " + adapter.code() + " credentials are not configured for "
+                        + env + " payments"));
         return new Selection(adapter, creds, false);
     }
 

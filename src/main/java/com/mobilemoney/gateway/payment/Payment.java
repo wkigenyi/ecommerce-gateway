@@ -173,11 +173,6 @@ public class Payment {
                                  String description, String callbackUrl, UUID checkoutSessionId) {}
 
     public static Payment createCard(NewCardPayment n, Instant now) {
-        // Card money has its books (V18), but there is no real card processor yet: TEST only until the
-        // Flutterwave adapter exists.
-        if (n.environment() != ApiEnvironment.TEST) {
-            throw new IllegalStateException("Card payments can only be TEST payments");
-        }
         Payment p = new Payment();
         p.id = Ids.newId();
         p.merchantId = n.merchantId();

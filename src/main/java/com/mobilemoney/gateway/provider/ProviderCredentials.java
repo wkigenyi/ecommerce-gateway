@@ -28,6 +28,13 @@ public sealed interface ProviderCredentials {
         @Override public String toString() { return "Airtel[clientId=" + clientId + "]"; }
     }
 
+    /** The platform's Flutterwave account for one environment: its secret key and its webhook secret hash. */
+    record Flutterwave(String secretKey, String webhookHash) implements ProviderCredentials {
+        public ProviderCode provider() { return ProviderCode.FLUTTERWAVE; }
+        public String cacheKey() { return "flutterwave:" + fingerprint(secretKey); }
+        @Override public String toString() { return "Flutterwave[" + (secretKey.contains("_TEST") ? "test" : "live") + "]"; }
+    }
+
     record None(ProviderCode provider) implements ProviderCredentials {
         public String cacheKey() { return provider.name(); }
     }
@@ -53,6 +60,7 @@ public sealed interface ProviderCredentials {
                     ? Map.of("clientId", a.clientId(), "clientSecret", a.clientSecret())
                     : Map.of("clientId", a.clientId(), "clientSecret", a.clientSecret(),
                             "callbackHashKey", a.callbackHashKey());
+            case Flutterwave f -> Map.of();
             case None n -> Map.of();
         };
     }

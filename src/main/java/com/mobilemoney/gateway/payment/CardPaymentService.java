@@ -37,9 +37,9 @@ import com.mobilemoney.gateway.security.MerchantPrincipal;
  * <p>Once created, a card payment is an ordinary payment: {@link PaymentStatusService} applies the processor's
  * results, reconciliation re-checks and expires it, and its webhooks and lookups are the same.
  *
- * <p><b>TEST only.</b> Card money has its books (docs/accounting-design.md section 10), but there is no real card
- * processor yet, so {@link #requireAvailable} refuses every LIVE request, and {@link Payment#createCard} refuses
- * them again. Both go with the Flutterwave adapter.
+ * <p><b>LIVE card payments</b> need a real card processor with LIVE keys (Flutterwave, its live secret key and
+ * webhook hash); without one {@link #requireAvailable} refuses them with {@code CARD_PAYMENTS_TEST_ONLY}. TEST card
+ * payments use the mock when it is on, else the processor's test keys.
  */
 @Service
 public class CardPaymentService {
@@ -89,15 +89,24 @@ public class CardPaymentService {
      * processor. Throws the reason when it could not.
      */
     public CardProcessorSelector.Selection requireAvailable(Merchant merchant, ApiEnvironment environment) {
-        if (environment != ApiEnvironment.TEST) {
-            throw new ApiException(ErrorCode.CARD_PAYMENTS_TEST_ONLY,
-                    "Card payments are only available with TEST keys for now");
+        CardProcessorSelector.Selection live = null;
+        if (environment == ApiEnvironment.LIVE) {
+            try {
+                live = selector.select(environment);
+            } catch (ApiException e) {
+                if (e.code() == ErrorCode.PROVIDER_UNAVAILABLE || e.code() == ErrorCode.PROVIDER_NOT_CONFIGURED) {
+                    // No card processor with LIVE keys on this gateway (yet).
+                    throw new ApiException(ErrorCode.CARD_PAYMENTS_TEST_ONLY,
+                            "Card payments are only available with TEST keys on this gateway");
+                }
+                throw e;
+            }
         }
         if (!merchant.isCardsEnabled()) {
             throw new ApiException(ErrorCode.PAYMENT_METHOD_NOT_ENABLED,
                     "Card payments are not enabled for this account");
         }
-        return selector.select(environment);
+        return live != null ? live : selector.select(environment);
     }
 
     /** As {@link #requireAvailable}, for callers that only want to know. */

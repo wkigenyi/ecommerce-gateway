@@ -11,6 +11,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,7 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mobilemoney.gateway.accounting.CardDisputes;
 import com.mobilemoney.gateway.accounting.CardWriteOffs;
+import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.merchant.MerchantService;
+import com.mobilemoney.gateway.provider.card.flutterwave.FlutterwaveSync;
 
 /**
  * Card refunds, disputes (chargebacks) and write-offs, recorded by admins (docs/accounting-design.md 10.6). Each
@@ -33,8 +37,12 @@ class AdminCardDisputesController {
 
     private static final int MAX_LIST = 500;
 
+    /** {@code sendToProcessor}: ask the processor to refund (default); false records one made on its dashboard. */
     record RefundRequest(@NotNull @Min(1) Long amount, @NotBlank @Size(max = 500) String reason,
-                         @Size(max = 128) String processorReference) {}
+                         @Size(max = 128) String processorReference, Boolean sendToProcessor) {}
+
+    /** {@code accept}: concede it at the processor; false contests it (send the evidence on the dashboard). */
+    record RespondRequest(@NotNull Boolean accept, @Size(max = 500) String comment) {}
 
     /** {@code chargebackFee}: omit for the platform's default. */
     record DisputeRequest(@NotNull @Min(1) Long amount, @Min(0) Long chargebackFee,
@@ -52,8 +60,11 @@ class AdminCardDisputesController {
     private final CardDisputes disputes;
     private final CardWriteOffs writeOffs;
     private final MerchantService merchants;
+    private final ObjectProvider<FlutterwaveSync> flutterwave;
 
-    AdminCardDisputesController(CardDisputes disputes, CardWriteOffs writeOffs, MerchantService merchants) {
+    AdminCardDisputesController(CardDisputes disputes, CardWriteOffs writeOffs, MerchantService merchants,
+                                ObjectProvider<FlutterwaveSync> flutterwave) {
+        this.flutterwave = flutterwave;
         this.disputes = disputes;
         this.writeOffs = writeOffs;
         this.merchants = merchants;
@@ -69,7 +80,8 @@ class AdminCardDisputesController {
     @PostMapping({"/api/admin/payments/{id}/refunds", "/api/ui/admin/payments/{id}/refunds"})
     @ResponseStatus(HttpStatus.CREATED)
     CardDisputes.Refund refund(@PathVariable UUID id, @Valid @RequestBody RefundRequest req, Principal who) {
-        return disputes.refund(id, req.amount(), req.reason(), req.processorReference(), who.getName());
+        return disputes.refund(id, req.amount(), req.reason(), req.processorReference(),
+                req.sendToProcessor() == null || req.sendToProcessor(), who.getName());
     }
 
     /** Records a chargeback Flutterwave reported: the amount leaves the card account at once. */
@@ -95,6 +107,19 @@ class AdminCardDisputesController {
     @PostMapping({"/api/admin/disputes/{id}/resolve", "/api/ui/admin/disputes/{id}/resolve"})
     CardDisputes.Dispute resolve(@PathVariable UUID id, @Valid @RequestBody ResolveRequest req, Principal who) {
         return disputes.resolve(id, req.outcome(), req.note(), who.getName());
+    }
+
+    /**
+     * Answers the chargeback at Flutterwave: accept (the dispute is then ACCEPTED here) or decline (it stays OPEN
+     * until Flutterwave decides). 409 without the Flutterwave adapter.
+     */
+    @PostMapping({"/api/admin/disputes/{id}/respond", "/api/ui/admin/disputes/{id}/respond"})
+    CardDisputes.Dispute respond(@PathVariable UUID id, @Valid @RequestBody RespondRequest req, Principal who) {
+        FlutterwaveSync sync = flutterwave.getIfAvailable();
+        if (sync == null) {
+            throw new ApiException(ErrorCode.CONFLICT, "Flutterwave is not enabled on this gateway");
+        }
+        return sync.respond(id, req.accept(), req.comment(), who.getName());
     }
 
     @GetMapping({"/api/admin/merchants/{id}/card-write-offs", "/api/ui/admin/merchants/{id}/card-write-offs"})

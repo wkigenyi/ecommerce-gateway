@@ -320,7 +320,7 @@ class CardMoneyIntegrationTest extends IntegrationTest {
         // A refund made at Flutterwave: out of the card account, alone in its batch.
         String refund = parse(mvc.perform(post("/api/admin/payments/{id}/refunds", payment).with(admin())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":3000,\"reason\":\"Customer returned an item\",\"processorReference\":\"FLW-RF-1\"}"))
+                        .content("{\"amount\":3000,\"reason\":\"Customer returned an item\",\"processorReference\":\"FLW-RF-1\",\"sendToProcessor\":false}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.booked").value(true))
                 .andReturn().getResponse().getContentAsString()).at("/id").asString();
