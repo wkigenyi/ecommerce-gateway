@@ -215,6 +215,52 @@ class FlutterwaveCardIntegrationTest extends IntegrationTest {
         assertThat(sync.run().disputesResolved()).isEqualTo(1);
         mvc.perform(MockMvcRequestBuilders.get("/api/admin/payments/{id}/card-adjustments", paymentId).with(admin()))
                 .andExpect(jsonPath("$.disputes[0].status").value("WON"));
+
+        // The merchant refunds through the API, with its own key. A retry with the same Idempotency-Key returns the
+        // refund already made, without asking Flutterwave again.
+        flutterwave.stubFor(post(urlEqualTo("/v3/transactions/4242/refund")).willReturn(okJson(
+                "{\"status\":\"success\",\"data\":{\"id\":8700,\"tx_id\":4242,\"status\":\"completed\"}}")));
+        flutterwave.resetRequests();
+        String key = UUID.randomUUID().toString();
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", paymentId)
+                            .header("Authorization", shop.bearer()).header("Idempotency-Key", key)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":2000,\"reason\":\"Paid twice\"}"))
+                    .andExpect(status().is(i == 0 ? 201 : 200))
+                    .andExpect(jsonPath("$.amount").value(2000))
+                    .andExpect(jsonPath("$.status").value("completed"))
+                    .andExpect(jsonPath("$.processorReference").value("8700"));
+        }
+        flutterwave.verify(1, postRequestedFor(urlEqualTo("/v3/transactions/4242/refund")));
+        // 20,000 less 5,000 and 2,000 refunded (the dispute was won): 13,000 left, never more.
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/payments/{id}/refunds", paymentId)
+                        .header("Authorization", shop.bearer()))
+                .andExpect(jsonPath("$.refundable").value(13_000))
+                .andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", paymentId)
+                        .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":13001}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void mobileMoneyIsNotRefundedAndOnlyAMerchantsOwnPaymentsAre() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        TestMerchant other = newMerchant("AGGREGATOR", "TEST");
+        String payment = parse(mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments")
+                        .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":5000,\"msisdn\":\"0772123456\",\"merchantReference\":\""
+                                + uniqueCode("mm") + "\"}"))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", payment)
+                        .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("REFUND_NOT_SUPPORTED"));
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", payment)
+                        .header("Authorization", other.bearer()).header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isNotFound());
     }
 
     @Test

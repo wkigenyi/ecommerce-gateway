@@ -561,6 +561,35 @@ With a TEST key the session is a TEST session, and the [test numbers](#testing) 
 customer enters: `0772000001` declines, `0772123456` approves, and so on. Card payments go to the
 [test card page](#testing-card-payments).
 
+## Refunds
+
+A **card** payment that succeeded can be given back to the customer, all of it or part, once or several times, never
+more than the payment. The refund goes to the card processor at once (Flutterwave: the money returns to the card
+in a few working days), and leaves your card money with us; our card fee is not returned.
+
+```bash
+curl -X POST https://gateway.example/api/v1/payments/01a2…/refunds \
+  -H "Authorization: Bearer mk_live_…" -H "Idempotency-Key: refund-SO-0042-1" \
+  -H "Content-Type: application/json" -d '{"amount": 5000, "reason": "Paid twice"}'
+```
+
+```json
+{"id": "01a2…", "paymentId": "01a2…", "amount": 5000, "currency": "UGX", "reason": "Paid twice",
+ "status": "completed", "processorReference": "8612", "createdAt": "2026-11-28T09:15:02Z"}
+```
+
+- `201` for a new refund. `amount` left out refunds all that is left; `reason` is optional.
+- `Idempotency-Key` is required. A retry with the same key returns the refund already made (`200`,
+  `Idempotent-Replayed: true`), whatever the body, so a timeout can be retried safely.
+- `status` is the processor's: `completed`, or `pending` while it works on it. A TEST payment's refund has none
+  (nothing is sent).
+- `GET /api/v1/payments/{id}/refunds`: the payment's refunds, newest first, and `refundable`, what is left.
+- Refused: `409 CONFLICT` for more than is left or a payment that did not succeed; `422 REFUND_NOT_SUPPORTED`
+  for a **mobile money** payment (not possible through the gateway yet: give the money back directly);
+  `422 PROVIDER_REJECTED` when the processor refused it (nothing was refunded); `503 PROVIDER_UNAVAILABLE` when it
+  did not answer: the refund may or may not have been made, so retry with the **same** key, which never refunds
+  twice once one went through.
+
 ## Webhooks
 
 When a payment reaches `SUCCESSFUL`, `FAILED` or `EXPIRED`, the gateway POSTs an event to your webhook URL (set
@@ -789,6 +818,7 @@ branch on:
 | 409 | `CHECKOUT_PAYMENT_PENDING` | Checkout link only: a payment is already waiting for the customer's approval. |
 | 410 | `CHECKOUT_CLOSED` | Checkout link only: the session is expired or cancelled. |
 | 422 | `PROVIDER_NOT_CONFIGURED` | The network isn't set up for your account (DIRECT mode). Contact the operator. |
+| 422 | `REFUND_NOT_SUPPORTED` | Refunds: mobile money payments cannot be refunded through the gateway yet. Give the money back directly. |
 | 422 | `PAYMENT_METHOD_NOT_ENABLED` | Checkout sessions: you asked for `CARD` in `paymentMethods`, and cards are not enabled for your account. Leave `paymentMethods` out, or ask the operator to enable cards. |
 | 422 | `CARD_PAYMENTS_TEST_ONLY` | Checkout sessions: you asked for `CARD` in `paymentMethods` with a LIVE key. Card payments are TEST only for now. |
 | 429 | `RATE_LIMITED` | Too many requests. Wait for `Retry-After` seconds. |

@@ -54,7 +54,10 @@ public class CardDisputes {
     /** {@code booked}: whether it goes to the books (a LIVE payment's). */
     public record Refund(UUID id, UUID paymentId, UUID merchantId, long amount, String currency, String reason,
                          String processorReference, boolean booked, String bookingStatus, String createdBy,
-                         Instant createdAt) {}
+                         Instant createdAt, String processorStatus) {}
+
+    /** A merchant's refund, and whether it is one already made under the same Idempotency-Key. */
+    public record MerchantRefund(Refund refund, boolean replayed) {}
 
     public record Dispute(UUID id, UUID paymentId, UUID merchantId, String merchantReference, long amount,
                           long chargebackFee, String currency, String reason, String processorReference,
@@ -93,7 +96,32 @@ public class CardDisputes {
     @Transactional
     public Refund refund(UUID paymentId, long amount, String reason, String processorReference, boolean send,
                          String by) {
+        return refund(lockCardPayment(paymentId), amount, reason, processorReference, send, null, by);
+    }
+
+    /**
+     * A merchant's refund through the API: always sent to the processor (a simulated payment's is only recorded).
+     * {@code amount} null: what is left of the payment. A repeat with the same {@code idempotencyKey} returns the
+     * refund already made, whatever its body.
+     */
+    @Transactional
+    public MerchantRefund merchantRefund(UUID paymentId, Long amount, String reason, String idempotencyKey,
+                                         String by) {
         CardPayment p = lockCardPayment(paymentId);
+        var existing = jdbc.sql(REFUND_SELECT + " where r.payment_id = :p and r.idempotency_key = :k")
+                .param("p", paymentId).param("k", idempotencyKey).query(CardDisputes::refund).optional();
+        if (existing.isPresent()) {
+            return new MerchantRefund(existing.get(), true);
+        }
+        long value = amount == null ? p.amount() - taken(paymentId) : amount;
+        String why = blankToNull(reason) == null ? "Refund requested by the merchant" : reason;
+        return new MerchantRefund(refund(p, value, why, null, true, idempotencyKey, by), false);
+    }
+
+    private Refund refund(CardPayment p, long amount, String reason, String processorReference, boolean send,
+                          String idempotencyKey, String by) {
+        UUID paymentId = p.id();
+        String processorStatus = null;
         requireWithin(p, amount, "refund");
         if (send && !p.simulated()) {
             Payment payment = payments.findById(paymentId).orElseThrow();
@@ -112,6 +140,7 @@ public class CardDisputes {
             log.info("{} refunded {} of payment {} (refund {}, {})", payment.getProvider(), amount, paymentId,
                     made.refundId(), made.status());
             processorReference = blankToNull(processorReference) == null ? made.refundId() : processorReference;
+            processorStatus = made.status();
         }
         UUID id = Ids.newId();
         Long bookingId = null;
@@ -122,9 +151,11 @@ public class CardDisputes {
         }
         jdbc.sql("""
                         insert into card_refunds (id, payment_id, merchant_id, amount, currency, reason,
-                                                  processor_reference, booking_id, created_by, created_at)
-                        values (:id, :p, :m, :amount, :currency, :reason, :ref, :booking, :by, :now)
+                                                  processor_reference, booking_id, created_by, created_at,
+                                                  idempotency_key, processor_status)
+                        values (:id, :p, :m, :amount, :currency, :reason, :ref, :booking, :by, :now, :key, :status)
                         """)
+                .param("key", idempotencyKey).param("status", processorStatus)
                 .param("id", id).param("p", paymentId).param("m", p.merchantId()).param("amount", amount)
                 .param("currency", p.currency()).param("reason", required(reason, "reason"))
                 .param("ref", blankToNull(processorReference)).param("booking", bookingId).param("by", by)
@@ -209,6 +240,21 @@ public class CardDisputes {
                 .update();
         log.info("Card dispute {} {} by {}", disputeId, outcome, by);
         return disputeById(disputeId);
+    }
+
+    /** What is left to refund of a card payment: 0 when it is not SUCCESSFUL. */
+    @Transactional(readOnly = true)
+    public long forPaymentIfSuccessful(UUID paymentId) {
+        String status = jdbc.sql("select status from payments where id = :p").param("p", paymentId)
+                .query(String.class).single();
+        return "SUCCESSFUL".equals(status) ? forPayment(paymentId).remaining() : 0;
+    }
+
+    /** A payment's refunds, newest first (any payment method: none for mobile money). */
+    @Transactional(readOnly = true)
+    public List<Refund> refunds(UUID paymentId) {
+        return jdbc.sql(REFUND_SELECT + " where r.payment_id = :p order by r.created_at desc")
+                .param("p", paymentId).query(CardDisputes::refund).list();
     }
 
     @Transactional(readOnly = true)
@@ -336,7 +382,8 @@ public class CardDisputes {
         return new Refund(rs.getObject("id", UUID.class), rs.getObject("payment_id", UUID.class),
                 rs.getObject("merchant_id", UUID.class), rs.getLong("amount"), rs.getString("currency"),
                 rs.getString("reason"), rs.getString("processor_reference"), rs.getObject("booking_id") != null,
-                rs.getString("booking_status"), rs.getString("created_by"), rs.getTimestamp("created_at").toInstant());
+                rs.getString("booking_status"), rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(),
+                rs.getString("processor_status"));
     }
 
     private static Dispute dispute(ResultSet rs, int n) throws SQLException {

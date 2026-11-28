@@ -163,7 +163,7 @@ Depot Ledger takes mobile money and card through the gateway at the till and in 
 | Gap | Today | To build | Start in |
 | --- | --- | --- | --- |
 | Webhooks | The storefront polls the gateway, so a payment is only followed while someone has the till or the order open. | An endpoint that receives the gateway's signed webhooks, verifies the HMAC signature, de-duplicates on the webhook id and records the payment on the order. Set the merchant's webhook URL in the gateway. | `lib/sales/mobile-money.ts`, `app/api/sales/payments/settle/route.ts`; gateway guide "Verify every webhook" |
-| Refunds | A payment taken twice, or after a cancelled sale, is flagged on the order "to be refunded" and refunded outside the system. | Depends on a refund API in the gateway, which does not exist for mobile money or card. Raise it as a merchant request to the gateway first. | Gateway `docs/merchant-requests/` |
+| Refunds | A payment taken twice, or after a cancelled sale, is flagged on the order "to be refunded" and refunded outside the system. | **Gateway side done (Nov 28):** card refunds through `POST /api/v1/payments/{id}/refunds` (merchant request 0003 and its reply). Mobile money refunds answer `REFUND_NOT_SUPPORTED` (they would be disbursements to the payer, not built). The storefront adds Refund on flagged orders paid by card. | `docs/merchant-requests/0003-refunds-reply.md` |
 | QR codes off the till | QR codes exist only at the till. An order page takes a number or opens a card checkout. | Show a checkout session's link as a QR code on the sales order and on the printed invoice, so a customer can pay an invoice from their phone. | `app/sales/[order]/page.tsx`, `components/sales/sales-document.tsx` |
 | Several merchants | One gateway account per deployment, from two environment variables. | Resolve the gateway account per business or per location. The lookup is already in one place. | `gatewayAccount()` in `lib/sales/mobile-money.ts` |
 
@@ -202,7 +202,7 @@ These come from the accounting design (section 8.1), not from the specification.
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
 - **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0025). The console records each brief it has applied in `docs/backend-handoff-done.md`.
-- **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
+- **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0004), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
 **Suggested order**
