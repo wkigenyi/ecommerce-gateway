@@ -37,6 +37,8 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import tools.jackson.databind.JsonNode;
 
 import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.user.UserRole;
+import com.mobilemoney.gateway.user.UserService;
 
 /**
  * A LIVE card payment through Flutterwave's hosted checkout, end to end against a WireMock stand-in for its API:
@@ -73,6 +75,9 @@ class FlutterwaveCardIntegrationTest extends IntegrationTest {
 
     @Autowired
     FlutterwaveSync sync;
+
+    @Autowired
+    UserService users;
 
     @BeforeEach
     void setUp() {
@@ -261,6 +266,17 @@ class FlutterwaveCardIntegrationTest extends IntegrationTest {
         mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", payment)
                         .header("Authorization", other.bearer()).header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theConsoleIsToldLiveCardsAreAvailable() throws Exception {
+        String adminUser = users.create("uid-" + UUID.randomUUID().toString().substring(0, 8), "correct-password",
+                UserRole.ADMIN, null).getId().toString();
+        mvc.perform(MockMvcRequestBuilders.get("/api/ui/admin/platform")
+                        .header("Authorization", "Bearer test-ui-token").header("X-UI-User", adminUser))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cardsAvailable").value(true))
+                .andExpect(jsonPath("$.liveCardsAvailable").value(true));
     }
 
     @Test

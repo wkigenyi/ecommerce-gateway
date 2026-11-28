@@ -725,7 +725,9 @@ class CardCheckoutIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.maxAmount").value(5000000))
                 .andExpect(jsonPath("$.cardMinAmount").value(500))
                 .andExpect(jsonPath("$.cardMaxAmount").value(5000000))
-                .andExpect(jsonPath("$.cardsAvailable").value(true));
+                .andExpect(jsonPath("$.cardsAvailable").value(true))
+                // Only the mock here, which serves TEST keys: no LIVE card payments.
+                .andExpect(jsonPath("$.liveCardsAvailable").value(false));
         // The merchant's card settings are on the console's merchant API as on the admin API.
         mvc.perform(asUi(adminUser, patch("/api/ui/admin/merchants/{id}", merchant.id()))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cardMaxAmount\":200000}"))
