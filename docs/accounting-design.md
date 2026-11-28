@@ -200,10 +200,13 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
 - Blocking checks two things: an invoice unpaid past grace, and fees owed over the credit limit. It is stored per
   merchant (`merchant_billing`) and re-checked every 5 minutes and after each invoice payment, so initiation only
   reads one row. Only LIVE initiation is blocked.
-- Not built yet: reminders by email or SMS (no channel exists; the portal shows what is due and when), the
-  EFRIS fiscalisation (the invoice has the fields, set by hand).
-- Invoices carry fields for EFRIS (fiscal document number, verification code), filled once the EFRIS integration
-  exists.
+- *As built (gap 5, V23):* reminders by email and SMS to each merchant's billing contacts, once per stage (before
+  the due date, on it, overdue, last day of grace, blocked), through the providers set under Settings (SMTP and
+  Africa's Talking first; secrets encrypted; a test message before a change is saved). Invoices are submitted to
+  EFRIS behind an `EfrisClient` (status PENDING / SUBMITTED / FAILED, retried); only a simulator exists. The real
+  URA client needs URA's interface specification, a registered device and keys (go-live, with Q4).
+- Not built: excise duty on fees (Q4 decides whether it applies; it would be a rate on the fee like VAT, booked to
+  2210).
 
 ## 6. Aggregator fees and settlement
 

@@ -1,0 +1,262 @@
+package com.mobilemoney.gateway.messaging;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+
+import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.billing.InvoiceReminders;
+import com.mobilemoney.gateway.billing.efris.EfrisSubmissions;
+
+/**
+ * Email and SMS providers set under Settings (saved only after a test message), invoice reminders through them,
+ * and invoices fiscalised with EFRIS (simulated here).
+ */
+class MessagingIntegrationTest extends IntegrationTest {
+
+    static final WireMockServer africasTalking = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    static final FakeSmtpServer smtp;
+
+    static {
+        africasTalking.start();
+        try {
+            smtp = new FakeSmtpServer();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("gateway.efris.mode", () -> "SIMULATED");
+    }
+
+    @AfterAll
+    static void stop() throws Exception {
+        africasTalking.stop();
+        smtp.close();
+    }
+
+    static final String SENT = """
+            {"SMSMessageData":{"Message":"Sent to 1/1 Total Cost: UGX 35","Recipients":[{"statusCode":101,
+             "number":"+256772123456","status":"Success","cost":"UGX 35.0000","messageId":"ATXid_1"}]}}
+            """;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    Notifications notifications;
+
+    @Autowired
+    InvoiceReminders reminders;
+
+    @Autowired
+    EfrisSubmissions efris;
+
+    @BeforeEach
+    void setUp() {
+        africasTalking.resetAll();
+        smtp.messages.clear();
+        smtp.refuseLogins = false;
+    }
+
+    @Test
+    void anSmsProviderIsSavedOnlyOnceATestMessageWentThrough() throws Exception {
+        String body = """
+                {"provider":"AFRICAS_TALKING","settings":{"username":"sandbox","sender-id":"GATEWAY",
+                 "base-url":"%s"},"secret":"at-api-key","testRecipient":"0772123456"}
+                """.formatted(africasTalking.baseUrl());
+        // Africa's Talking refuses the key: not saved.
+        africasTalking.stubFor(post(urlEqualTo("/version1/messaging")).willReturn(aResponse().withStatus(401)));
+        mvc.perform(put("/api/admin/messaging/SMS").with(admin()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("CONNECTION_CHECK_FAILED"));
+        mvc.perform(get("/api/admin/messaging").with(admin()))
+                .andExpect(jsonPath("$.sms.source").value("ENVIRONMENT"))
+                .andExpect(jsonPath("$.sms.provider").value("NONE"));
+
+        africasTalking.stubFor(post(urlEqualTo("/version1/messaging")).willReturn(okJson(SENT)));
+        mvc.perform(put("/api/admin/messaging/SMS").with(admin()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provider").value("AFRICAS_TALKING"))
+                .andExpect(jsonPath("$.source").value("CONSOLE"))
+                .andExpect(jsonPath("$.secretSet").value(true))
+                .andExpect(jsonPath("$.secret").doesNotExist())
+                .andExpect(jsonPath("$.settings['sender-id']").value("GATEWAY"));
+        africasTalking.verify(postRequestedFor(urlEqualTo("/version1/messaging"))
+                .withHeader("apiKey", equalTo("at-api-key"))
+                .withRequestBody(containing("username=sandbox"))
+                .withRequestBody(containing("to=%2B256772123456"))
+                .withRequestBody(containing("from=GATEWAY")));
+        // The secret is never shown, nor kept in the history.
+        String all = mvc.perform(get("/api/admin/messaging/changes").with(admin()))
+                .andExpect(jsonPath("$[0].channel").value("SMS"))
+                .andExpect(jsonPath("$[0].secretChanged").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(all).doesNotContain("at-api-key");
+        // A provider of the other channel is refused.
+        mvc.perform(put("/api/admin/messaging/SMS").with(admin()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"SMTP\",\"settings\":{\"host\":\"x\"},\"testRecipient\":\"a@b.c\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void emailGoesOverSmtpAndALoginItRefusesIsNotSaved() throws Exception {
+        String body = """
+                {"provider":"SMTP","settings":{"host":"localhost","port":"%d","username":"mailer","start-tls":"false",
+                 "from-address":"billing@gateway.example","from-name":"Gateway billing"},"secret":"smtp-pass",
+                 "testRecipient":"finance@shop.example"}
+                """.formatted(smtp.port());
+        smtp.refuseLogins = true;
+        mvc.perform(put("/api/admin/messaging/EMAIL").with(admin()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnprocessableContent());
+        smtp.refuseLogins = false;
+        mvc.perform(put("/api/admin/messaging/EMAIL").with(admin()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provider").value("SMTP"));
+        assertThat(smtp.messages).anySatisfy(m -> assertThat(m)
+                .contains("To: finance@shop.example").contains("Gateway billing").contains("Test message"));
+
+        // Back to the environment's (none): nothing is sent, messages are kept as SKIPPED.
+        mvc.perform(delete("/api/admin/messaging/EMAIL").with(admin()))
+                .andExpect(jsonPath("$.source").value("ENVIRONMENT"))
+                .andExpect(jsonPath("$.provider").value("NONE"));
+    }
+
+    @Test
+    void anUnpaidInvoiceIsRemindedOncePerStageByEmailAndSms() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Africa/Kampala"));
+        africasTalking.stubFor(post(urlEqualTo("/version1/messaging")).willReturn(okJson(SENT)));
+        mvc.perform(put("/api/admin/messaging/SMS").with(admin()).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"provider":"AFRICAS_TALKING","settings":{"username":"sandbox","base-url":"%s"},
+                         "secret":"k","testRecipient":"0772123456"}
+                        """.formatted(africasTalking.baseUrl())))
+                .andExpect(status().isOk());
+        mvc.perform(delete("/api/admin/messaging/EMAIL").with(admin())).andExpect(status().isOk());
+
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        mvc.perform(put("/api/admin/merchants/{id}/billing-contacts", shop.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"not-an-email\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/merchants/{id}/billing-contacts", shop.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"finance@shop.example\",\"phone\":\"0772 123 456\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value("256772123456"));
+        String invoice = invoice(shop, today.plusDays(3), today.plusDays(10));
+
+        reminders.run();
+        reminders.run(); // once per stage
+        mvc.perform(get("/api/admin/notifications").param("invoiceId", invoice).with(admin()))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[?(@.channel == 'EMAIL')].status").value("SKIPPED"))
+                .andExpect(jsonPath("$.items[?(@.channel == 'EMAIL')].lastError")
+                        .value("No EMAIL provider is set"))
+                .andExpect(jsonPath("$.items[?(@.channel == 'SMS')].status").value("PENDING"));
+        africasTalking.resetRequests();
+        notifications.sendDue();
+        africasTalking.verify(postRequestedFor(urlEqualTo("/version1/messaging"))
+                .withRequestBody(containing("INV-TEST-")).withRequestBody(containing("Reminder")));
+        mvc.perform(get("/api/admin/notifications").param("invoiceId", invoice).param("status", "SENT").with(admin()))
+                .andExpect(jsonPath("$.items[0].providerMessageId").value("ATXid_1"));
+
+        // Overdue now: the next stage goes, once.
+        jdbc.update("update invoices set due_on = ?, grace_until = ? where id = ?::uuid",
+                java.sql.Date.valueOf(today.minusDays(1)), java.sql.Date.valueOf(today.plusDays(6)), invoice);
+        mvc.perform(MockMvcRequestBuilders.post("/api/admin/invoices/reminders/run").with(admin()))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForList("select dedupe_key from notifications where invoice_id = ?::uuid and channel = 'SMS'",
+                String.class, invoice)).anyMatch(k -> k.endsWith(":OVERDUE:SMS")).hasSize(2);
+        // Paid: no more reminders.
+        jdbc.update("update invoices set status = 'PAID', amount_paid = total where id = ?::uuid", invoice);
+        jdbc.update("update invoices set due_on = ?, grace_until = ? where id = ?::uuid",
+                java.sql.Date.valueOf(today.minusDays(9)), java.sql.Date.valueOf(today.minusDays(2)), invoice);
+        reminders.run();
+        assertThat(jdbc.queryForObject("select count(*) from notifications where invoice_id = ?::uuid", Integer.class,
+                invoice)).isEqualTo(4);
+    }
+
+    @Test
+    void stagesFollowTheDueAndGraceDates() {
+        LocalDate due = LocalDate.of(2026, 12, 14);
+        LocalDate grace = due.plusDays(7);
+        assertThat(InvoiceReminders.stage(due, grace, due.minusDays(4), 3)).isNull();
+        assertThat(InvoiceReminders.stage(due, grace, due.minusDays(3), 3)).isEqualTo(InvoiceReminders.Stage.BEFORE_DUE);
+        assertThat(InvoiceReminders.stage(due, grace, due, 3)).isEqualTo(InvoiceReminders.Stage.DUE);
+        assertThat(InvoiceReminders.stage(due, grace, due.plusDays(1), 3)).isEqualTo(InvoiceReminders.Stage.OVERDUE);
+        assertThat(InvoiceReminders.stage(due, grace, grace, 3)).isEqualTo(InvoiceReminders.Stage.FINAL);
+        assertThat(InvoiceReminders.stage(due, grace, grace.plusDays(1), 3)).isEqualTo(InvoiceReminders.Stage.BLOCKED);
+    }
+
+    @Test
+    void anIssuedInvoiceIsFiscalisedWithEfris() throws Exception {
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        YearMonth last = YearMonth.now(ZoneId.of("Africa/Kampala")).minusMonths(1);
+        String payment = parse(mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments")
+                        .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":5000,\"msisdn\":\"0772123456\",\"merchantReference\":\"efris-"
+                                + UUID.randomUUID() + "\"}"))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        jdbc.update("insert into accounting_entries (kind, merchant_id, product, payment_id, provider, amount, fee, vat, "
+                + "currency, value_date, created_at) values ('DIRECT_PAYMENT_FEE', ?::uuid, 'MERCHANT_BILLING', ?::uuid, "
+                + "'MTN', 0, 2500, 0, 'UGX', ?, now())", shop.id(), payment, java.sql.Date.valueOf(last.atDay(5)));
+        mvc.perform(MockMvcRequestBuilders.post("/api/admin/invoices/issue").param("month", last.toString())
+                .with(admin())).andExpect(status().isOk());
+        String invoice = jdbc.queryForObject("select id::text from invoices where merchant_id = ?::uuid", String.class,
+                shop.id());
+        assertThat(jdbc.queryForObject("select efris_status from invoices where id = ?::uuid", String.class, invoice))
+                .isEqualTo("PENDING");
+
+        efris.submitDue();
+        mvc.perform(get("/api/admin/invoices/{id}", invoice).with(admin()))
+                .andExpect(jsonPath("$.invoice.efrisStatus").value("SUBMITTED"))
+                .andExpect(jsonPath("$.invoice.efrisFdn").value(org.hamcrest.Matchers.startsWith("SIM-")))
+                .andExpect(jsonPath("$.invoice.efrisVerificationCode").isString());
+        // Only a FAILED one can be retried.
+        mvc.perform(MockMvcRequestBuilders.post("/api/admin/invoices/{id}/efris/retry", invoice).with(admin()))
+                .andExpect(status().isConflict());
+    }
+
+    /** An unpaid invoice of UGX 12,500, made by hand. */
+    private String invoice(TestMerchant shop, LocalDate dueOn, LocalDate graceUntil) {
+        String id = UUID.randomUUID().toString();
+        LocalDate start = LocalDate.now(ZoneId.of("Africa/Kampala")).minusMonths(2).withDayOfMonth(1);
+        jdbc.update("insert into invoices (id, number, merchant_id, period_start, period_end, currency, payment_count, "
+                        + "fee, vat, total, status, issued_on, due_on, grace_until, created_at) values (?::uuid, ?, "
+                        + "?::uuid, ?, ?, 'UGX', 5, 12500, 0, 12500, 'ISSUED', ?, ?, ?, now())",
+                id, "INV-TEST-" + id.substring(0, 6), shop.id(), java.sql.Date.valueOf(start),
+                java.sql.Date.valueOf(start.plusMonths(1).minusDays(1)), java.sql.Date.valueOf(dueOn.minusDays(14)),
+                java.sql.Date.valueOf(dueOn), java.sql.Date.valueOf(graceUntil));
+        return id;
+    }
+}

@@ -152,6 +152,8 @@ The monthly minimum fee: **decided Nov 27, not wanted.** Merchants are invoiced 
 
 A related limit in the storefront: Depot Ledger's invoices and receipts for sales orders are not fiscal documents either. A shop that must issue EFRIS invoices to its own customers still does so from its accounting system. Whether the module should cover that is a scope question for the stakeholders.
 
+**Status (Nov 28):** built except the real URA client (V23, UI brief 0024). Email and SMS go through providers chosen under Settings (SMTP and Africa's Talking; others behind the same interface); reminders go out at each stage; invoices are submitted to EFRIS by the gateway behind an `EfrisClient`, with a simulator only. Still to do: the URA EFRIS client (URA's system-to-system specification, a registered EFRIS device, the keys), and excise if Q4 says it applies.
+
 **Done when** an issued invoice carries its EFRIS numbers without anyone typing them, and a merchant with an unpaid invoice has been reminded before being blocked.
 
 ## Gap 6: storefront gaps
@@ -199,7 +201,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0024). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0025). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
@@ -227,7 +229,7 @@ Decided Nov 27: these are answered or supplied at go-live. Build against the wor
 | Input | Working assumption until go-live | Gap, Q |
 | --- | --- | --- |
 | Bank of Uganda licence and trust account | We hold the licence, for mobile money and card aggregation; the settlement bank account (1200) is the trust account | 1, 7; Q5 |
-| VAT registration, excise on fees, VAT-exempt or not, EFRIS credentials | Placeholders: the VAT line stays configurable (off), excise as a configurable rate (0), EFRIS against URA's test environment with placeholder credentials | 5; Q4 |
+| VAT registration, excise on fees, VAT-exempt or not, EFRIS credentials | VAT line configurable (off); excise not built until Q4 says it applies; EFRIS submission built behind an `EfrisClient` with a simulator, the URA client to build with URA's specification, a registered device and keys | 5; Q4 |
 | Chart of accounts sign-off | Current codes and names are placeholders; the accountant signs off before go-live | 7; Q1 |
 | Production Fineract (version, URL, tenant, limited service user) | Local Fineract 1.16.1; the connection is already changeable under Settings | 7; Q6 |
 | MTN MoMo and Airtel Money production credentials | Sandbox and UAT | 7 |

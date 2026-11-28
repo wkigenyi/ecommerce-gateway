@@ -17,12 +17,14 @@ import java.util.UUID;
 import com.mobilemoney.gateway.common.id.Ids;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobilemoney.gateway.accounting.AccountingBookings;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
+import com.mobilemoney.gateway.billing.efris.EfrisClient;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
@@ -53,7 +55,8 @@ public class Invoices {
                           LocalDate periodStart, LocalDate periodEnd, String currency, int paymentCount, long fee,
                           long vat, long total, long amountPaid, long amountDue, Status status, State state,
                           LocalDate issuedOn, LocalDate dueOn, LocalDate graceUntil, Instant paidAt,
-                          String efrisFdn, String efrisVerificationCode, Instant createdAt) {}
+                          String efrisFdn, String efrisVerificationCode, Instant createdAt, String efrisStatus,
+                          String efrisLastError) {}
 
     /** {@code bookingStatus}: how far the payment is in Fineract (PENDING, POSTED or DEAD). */
     public record InvoicePayment(UUID id, UUID invoiceId, long amount, PaymentChannel channel, String reference,
@@ -75,8 +78,11 @@ public class Invoices {
     private final AccountingBookings bookings;
     private final GatewayProperties props;
     private final Clock clock;
+    private final ObjectProvider<EfrisClient> efris;
 
-    public Invoices(JdbcClient jdbc, AccountingBookings bookings, GatewayProperties props, Clock clock) {
+    public Invoices(JdbcClient jdbc, AccountingBookings bookings, GatewayProperties props, Clock clock,
+                    ObjectProvider<EfrisClient> efris) {
+        this.efris = efris;
         this.jdbc = jdbc;
         this.bookings = bookings;
         this.props = props;
@@ -128,10 +134,13 @@ public class Invoices {
             jdbc.sql("""
                             insert into invoices (id, number, merchant_id, period_start, period_end, currency,
                                                   payment_count, fee, vat, total, status, issued_on, due_on,
-                                                  grace_until, created_at)
+                                                  grace_until, created_at, efris_status, efris_next_attempt_at)
                             values (:id, :number, :m, :s, :e, :currency, :n, :fee, :vat, :total, 'ISSUED', :today,
-                                    :due, :grace, :now)
+                                    :due, :grace, :now, :efris, :efrisAt)
                             """)
+                    // Submitted to EFRIS by EfrisSubmissions, when an EFRIS client is set up.
+                    .param("efris", efris.getIfAvailable() == null ? null : "PENDING")
+                    .param("efrisAt", efris.getIfAvailable() == null ? null : now)
                     .param("id", Ids.newId()).param("number", number)
                     .param("m", f.merchantId()).param("s", Date.valueOf(start)).param("e", Date.valueOf(end))
                     .param("currency", f.currency()).param("n", f.n()).param("fee", f.fee()).param("vat", f.vat())
@@ -261,7 +270,12 @@ public class Invoices {
     /** The URA EFRIS fiscal document number and verification code, once the invoice is fiscalised there. */
     @Transactional
     public void setEfris(UUID id, String fdn, String verificationCode) {
-        int updated = jdbc.sql("update invoices set efris_fdn = :fdn, efris_verification_code = :code where id = :id")
+        int updated = jdbc.sql("""
+                        update invoices set efris_fdn = :fdn, efris_verification_code = :code, efris_last_error = null,
+                                            efris_status = case when cast(:fdn as varchar) is null then null
+                                                                else 'SUBMITTED' end
+                        where id = :id
+                        """)
                 .param("fdn", blankToNull(fdn)).param("code", blankToNull(verificationCode)).param("id", id)
                 .update();
         if (updated == 0) {
@@ -302,6 +316,7 @@ public class Invoices {
                 paid, Math.max(0, total - paid), status, state(status, due, grace, today),
                 rs.getDate("issued_on").toLocalDate(), due, grace, paidAt == null ? null : paidAt.toInstant(),
                 rs.getString("efris_fdn"), rs.getString("efris_verification_code"),
-                rs.getTimestamp("created_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(), rs.getString("efris_status"),
+                rs.getString("efris_last_error"));
     }
 }

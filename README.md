@@ -345,8 +345,22 @@ account with every successful LIVE payment.
   `GET` / `PUT /api/admin/merchants/{id}/billing {"creditLimit"}` (null = default).
 - Portal: `GET /api/ui/portal/billing` (blocked or not, owed, credit left, unpaid invoices),
   `GET /api/ui/portal/invoices`, `GET /api/ui/portal/invoices/{id}`.
-- Not yet: reminders by email or SMS (the portal shows what is due), a monthly minimum, and EFRIS fiscalisation
-  (the invoice has the fields, filled in by hand).
+- **Reminders** by email and SMS to the merchant's billing contacts
+  (`GET` / `PUT /api/admin/merchants/{id}/billing-contacts {"email","phone"}`), at 08:00 Kampala, each stage once:
+  `REMINDER_DAYS_BEFORE` (3) days before the due date, on it, the day after, on the last day of grace, and when
+  new payments stop. `POST /api/admin/invoices/reminders/run` queues today's now.
+- **Email and SMS** go through providers chosen under Settings: `GET /api/admin/messaging`,
+  `PUT /api/admin/messaging/{EMAIL|SMS} {"provider","settings","secret","testRecipient"}` (saved only after the test
+  message went through; `422 CONNECTION_CHECK_FAILED` otherwise), `POST .../{channel}/test {"recipient"}`,
+  `DELETE .../{channel}` (back to the environment's: `EMAIL_PROVIDER` NONE/SMTP with `SMTP_*`, `SMS_PROVIDER`
+  NONE/AFRICAS_TALKING with `AFRICASTALKING_*`), `GET .../messaging/changes`. Secrets are stored encrypted and
+  never shown. Sent messages: `GET /api/admin/notifications?status=&merchantId=&invoiceId=`, and
+  `POST .../notifications/{id}/retry`. With a channel's provider NONE, messages are kept as SKIPPED.
+- **EFRIS:** `EFRIS_MODE` OFF (the default: numbers entered by hand with `PATCH .../invoices/{id}`) or SIMULATED
+  (made-up numbers, never for production). An issued invoice is then submitted by itself, its `efrisStatus`
+  PENDING, SUBMITTED or FAILED (`POST .../invoices/{id}/efris/retry`). The client for URA's real EFRIS is not built:
+  it needs URA's system-to-system specification, a registered device and keys.
+- Not yet: the excise duty line (waits for the tax answer, Q4).
 
 ## Payouts (aggregator merchants)
 

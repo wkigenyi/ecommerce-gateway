@@ -25,6 +25,8 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChanne
 import com.mobilemoney.gateway.billing.Invoices;
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.billing.InvoiceReminders;
+import com.mobilemoney.gateway.billing.efris.EfrisSubmissions;
 import com.mobilemoney.gateway.merchant.MerchantService;
 
 /** Invoices and billing settings for DIRECT merchants. Also under {@code /api/ui/admin}. */
@@ -46,13 +48,23 @@ class AdminBillingController {
 
     record CreditLimitRequest(@Min(0) Long creditLimit) {}
 
+    /** Where invoice reminders go. Blank clears one. */
+    record ContactsRequest(@Size(max = 254) String email, @Size(max = 20) String phone) {}
+
+    record RemindersRun(int queued) {}
+
     record BillingResponse(MerchantBilling.Settings settings, MerchantBilling.Status status) {}
 
     private final Invoices invoices;
     private final MerchantBilling billing;
     private final MerchantService merchants;
+    private final InvoiceReminders reminders;
+    private final EfrisSubmissions efris;
 
-    AdminBillingController(Invoices invoices, MerchantBilling billing, MerchantService merchants) {
+    AdminBillingController(Invoices invoices, MerchantBilling billing, MerchantService merchants,
+                           InvoiceReminders reminders, EfrisSubmissions efris) {
+        this.reminders = reminders;
+        this.efris = efris;
         this.invoices = invoices;
         this.billing = billing;
         this.merchants = merchants;
@@ -109,6 +121,31 @@ class AdminBillingController {
         merchants.get(id);
         billing.setCreditLimit(id, req.creditLimit());
         return billing(id);
+    }
+
+    @GetMapping({"/api/admin/merchants/{id}/billing-contacts", "/api/ui/admin/merchants/{id}/billing-contacts"})
+    InvoiceReminders.Contacts contacts(@PathVariable UUID id) {
+        merchants.get(id);
+        return reminders.contacts(id);
+    }
+
+    @PutMapping({"/api/admin/merchants/{id}/billing-contacts", "/api/ui/admin/merchants/{id}/billing-contacts"})
+    InvoiceReminders.Contacts setContacts(@PathVariable UUID id, @Valid @RequestBody ContactsRequest req) {
+        merchants.get(id);
+        return reminders.setContacts(id, req.email(), req.phone());
+    }
+
+    /** Queues today's invoice reminders now (normally at 08:00 Kampala); each stage goes once. */
+    @PostMapping({"/api/admin/invoices/reminders/run", "/api/ui/admin/invoices/reminders/run"})
+    RemindersRun runReminders() {
+        return new RemindersRun(reminders.run());
+    }
+
+    /** Submits an invoice to EFRIS again after its submission FAILED. */
+    @PostMapping({"/api/admin/invoices/{id}/efris/retry", "/api/ui/admin/invoices/{id}/efris/retry"})
+    InvoiceDetail retryEfris(@PathVariable UUID id) {
+        efris.retry(id);
+        return detail(id);
     }
 
     private InvoiceDetail detail(UUID id) {

@@ -207,6 +207,34 @@ gateway:
       bank: ${PAYOUT_FEE_BANK:0}
       mtn-wallet: ${PAYOUT_FEE_MTN:0}
       airtel-wallet: ${PAYOUT_FEE_AIRTEL:0}
+  # Email and SMS providers, the defaults until an admin sets others under Settings (then the console's apply).
+  # email: NONE or SMTP; sms: NONE or AFRICAS_TALKING. Nothing is sent while a channel is NONE (messages are kept
+  # as SKIPPED). Go-live inputs: the accounts with the chosen providers.
+  messaging:
+    email:
+      provider: ${EMAIL_PROVIDER:NONE}
+      settings:
+        host: ${SMTP_HOST:}
+        port: ${SMTP_PORT:587}
+        username: ${SMTP_USERNAME:}
+        start-tls: ${SMTP_STARTTLS:true}
+        from-address: ${EMAIL_FROM_ADDRESS:}
+        from-name: ${EMAIL_FROM_NAME:}
+      secret: ${SMTP_PASSWORD:}
+    sms:
+      provider: ${SMS_PROVIDER:NONE}
+      settings:
+        username: ${AFRICASTALKING_USERNAME:}
+        sender-id: ${AFRICASTALKING_SENDER_ID:}
+        base-url: ${AFRICASTALKING_BASE_URL:https://api.africastalking.com}
+      secret: ${AFRICASTALKING_API_KEY:}
+    reminders:
+      # The first invoice reminder goes this many days before the due date.
+      days-before: ${REMINDER_DAYS_BEFORE:3}
+  # EFRIS fiscalisation of invoices: OFF (numbers entered by hand) or SIMULATED (made-up numbers, never for
+  # production). The real URA client is a go-live input (URA's interface specification, a registered device, keys).
+  efris:
+    mode: ${EFRIS_MODE:OFF}
   # Layout of the MTN and Airtel statement exports (CSV), per provider: see StatementFormats. The real exports are
   # still to be collected from the providers' portals; until then the canonical columns are expected
   # (transaction_id, external_id, kind, amount, fee, occurred_at, description).
