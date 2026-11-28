@@ -30,6 +30,9 @@ public class WebhookSender {
         this.readTimeout = props.webhooks().readTimeout();
         this.clock = clock;
         this.http = HttpClient.newBuilder()
+                // HTTP/1.1: the JDK's default (HTTP/2) sends "Upgrade: h2c" to a plain http:// URL, which servers
+                // such as Node's drop, so the webhook never arrives. Webhooks gain nothing from HTTP/2.
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(props.webhooks().connectTimeout())
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();

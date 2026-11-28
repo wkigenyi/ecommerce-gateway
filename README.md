@@ -106,12 +106,12 @@ the outcome (after `MOCK_COMPLETION_DELAY`, default 3s):
 | 5 | Insufficient funds → `FAILED` |
 | other | Customer approves → `SUCCESSFUL` |
 
-### Card payments (TEST keys, mock card processor)
+### Card payments (Flutterwave, and a mock card processor for TEST)
 
 A checkout session can offer **card** next to mobile money. The payer is sent to a card processor's hosted page;
 the gateway never accepts, stores or logs a card number, expiry or security code, only the brand and last four
-digits the processor reports. Only a **mock card processor** exists so far (`provider/card/mock`), behind the
-`CardProcessor` adapter interface a real one will implement.
+digits the processor reports. Processors sit behind the `CardProcessor` adapter interface: Flutterwave
+(`provider/card/flutterwave`, below) and a **mock card processor** for TEST payments (`provider/card/mock`).
 
 - **Flutterwave** (`provider/card/flutterwave`): its hosted checkout (v3 Standard) on the platform's own account,
   `FLUTTERWAVE_ENABLED=true` with `FLUTTERWAVE_TEST_SECRET_KEY` / `FLUTTERWAVE_TEST_WEBHOOK_HASH` for TEST payments

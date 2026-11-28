@@ -14,8 +14,7 @@ Payments are asynchronous: creating one only *starts* it. Never treat a payment 
 `SUCCESSFUL` in a verified webhook or a status lookup.
 
 A [checkout session](#checkout-sessions) can also take **cards**, entered on a card processor's page and never
-on yours or the gateway's. Card payments are available with TEST keys only for now: see
-[Paying by card](#paying-by-card).
+on yours or the gateway's: see [Paying by card](#paying-by-card).
 
 - [Before you start](#before-you-start)
 - [Authentication](#authentication)
@@ -366,11 +365,12 @@ Each attempt is an ordinary payment: the same statuses, webhooks and lookups as 
 
 ### Paying by card
 
-> **TEST keys only for now.** Card payments are simulated by a mock card processor; no real processor is
-> connected and the accounting for card money is not built. With a LIVE key a session never offers `CARD`, and
-> asking for it is refused with `422 CARD_PAYMENTS_TEST_ONLY`. Build and test your integration now; nothing in
-> this contract is expected to change when real cards arrive, except that `provider` will name the real
-> processor.
+> **TEST and LIVE keys.** With a LIVE key, card payments go to **Flutterwave**'s hosted checkout (`provider`:
+> `FLUTTERWAVE`), once the gateway's operator has set up its Flutterwave account. Until then a LIVE session
+> never offers `CARD`, and asking for it is refused with `422 CARD_PAYMENTS_TEST_ONLY`. With a TEST key they go
+> to the gateway's mock card processor (see [Testing card payments](#testing-card-payments)), or to Flutterwave's
+> test account where the gateway uses one. The contract is the same either way: rely on the session's
+> `paymentMethods`, not on the key, to know whether card is offered.
 
 Cards are off until the gateway operator enables them for your account. Then a session offers `CARD` next to
 `MOBILE_MONEY` (or by itself, with `"paymentMethods": ["CARD"]`), and the customer's page shows both:
@@ -820,7 +820,7 @@ branch on:
 | 422 | `PROVIDER_NOT_CONFIGURED` | The network isn't set up for your account (DIRECT mode). Contact the operator. |
 | 422 | `REFUND_NOT_SUPPORTED` | Refunds: mobile money payments cannot be refunded through the gateway yet. Give the money back directly. |
 | 422 | `PAYMENT_METHOD_NOT_ENABLED` | Checkout sessions: you asked for `CARD` in `paymentMethods`, and cards are not enabled for your account. Leave `paymentMethods` out, or ask the operator to enable cards. |
-| 422 | `CARD_PAYMENTS_TEST_ONLY` | Checkout sessions: you asked for `CARD` in `paymentMethods` with a LIVE key. Card payments are TEST only for now. |
+| 422 | `CARD_PAYMENTS_TEST_ONLY` | Checkout sessions: you asked for `CARD` in `paymentMethods` with a LIVE key, and this gateway takes no LIVE card payments (its Flutterwave account is not set up). Leave `paymentMethods` out, or ask the operator. |
 | 429 | `RATE_LIMITED` | Too many requests. Wait for `Retry-After` seconds. |
 | 429 | `CHECKOUT_ATTEMPTS_EXCEEDED` | Checkout link only: the session has started all the payments it may. Create a new session. |
 | 503 | `PROVIDER_UNAVAILABLE` | Payments on that network, or card payments, aren't enabled on this gateway. Contact the operator. |
