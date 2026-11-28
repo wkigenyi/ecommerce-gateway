@@ -15,6 +15,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -93,6 +95,24 @@ public class ApiExceptionHandler {
             return given + " is not one of " + Arrays.stream(type.getEnumConstants()).map(String::valueOf).toList();
         }
         return given + " is not a valid " + (type == null ? "value" : type.getSimpleName());
+    }
+
+    /** A multipart upload without its file (or another part), named under {@code fields}. */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    ProblemDetail handleMissingPart(MissingServletRequestPartException ex) {
+        return missing(ex.getRequestPartName());
+    }
+
+    /** A required query or form parameter left out, named under {@code fields}. */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ProblemDetail handleMissingParameter(MissingServletRequestParameterException ex) {
+        return missing(ex.getParameterName());
+    }
+
+    private static ProblemDetail missing(String name) {
+        ProblemDetail pd = problem(ErrorCode.VALIDATION_FAILED, name + " is required");
+        pd.setProperty("fields", Map.of(name, "is required"));
+        return pd;
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)

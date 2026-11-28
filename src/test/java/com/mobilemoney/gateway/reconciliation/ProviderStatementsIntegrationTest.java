@@ -170,6 +170,24 @@ class ProviderStatementsIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void anUploadWithoutItsFileOrProviderNamesWhatIsMissing() throws Exception {
+        mvc.perform(multipart("/api/admin/provider-statements/csv")
+                        .param("provider", "MTN").param("periodFrom", TODAY.toString())
+                        .param("periodTo", TODAY.toString()).param("openingBalance", "0")
+                        .param("closingBalance", "0").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.file").value("is required"));
+        mvc.perform(multipart("/api/admin/provider-statements/csv")
+                        .file(new MockMultipartFile("file", "mtn.csv", "text/csv", "x".getBytes()))
+                        .param("periodFrom", TODAY.toString()).param("periodTo", TODAY.toString())
+                        .param("openingBalance", "0").param("closingBalance", "0").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fields.provider").value("is required"));
+    }
+
+    @Test
     void mobileMoneyIsPaidOutOnlyOnceTheStatementShowsIt() throws Exception {
         TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
         UUID merchant = UUID.fromString(shop.id());
