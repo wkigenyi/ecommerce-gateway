@@ -225,10 +225,20 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
   wait for their day to be booked.
 - A paid payout books a Fineract withdrawal (`po-<line>` key, payment type bank transfer or MTN disbursement),
   through the booking job; the daily check verifies it, and the balance check counts it.
-- No payout fee yet (the `Payout fee` charge exists, unused). **Decided 2026-11-27:** payout fees are passed on,
-  deducted from the payout and booked with this charge, once disbursements are automated. The fee is its own step
-  after the withdrawal, not in the same batch: Fineract does not roll back a withdrawal in a batch (10.6). No Airtel wallet payouts: there is no Airtel
-  disbursement wallet in the chart of accounts.
+- Payout fees are passed on (decided 2026-11-27): a fee per method (`gateway.settlement.payout-fees`, 0 until the
+  charges are known) is fixed on the line when the batch is proposed; the merchant receives amount - fee. A paid
+  line books the withdrawal of amount - fee and then, as a booking of its own (`pf-<line>`, kind `PAYOUT_FEE`), the
+  `Payout fee` charge: Fineract does not roll back a withdrawal in a batch (10.6).
+- *As built (gap 3, V22):* with MTN Disbursements on (`gateway.providers.mtn-disbursement`), an approved line to an
+  MTN wallet is sent by the gateway (`PayoutSender`) under a disbursement reference fixed at approval, and its
+  result recorded on the line: SUCCESSFUL books the payout, FAILED makes the money available again. A line whose
+  send answer was lost is only checked; MTN's 404 (never received) is the one case it is sent again, under the same
+  reference, which MTN would refuse if it had it. While a line is being sent it cannot be recorded by hand, and its
+  batch cannot be cancelled.
+- Airtel wallets are a payout method (GL 1220 "Airtel Money disbursement wallet", payment type "Airtel
+  disbursement"), paid by hand from the CSV for now: Airtel's disbursement API needs an encrypted PIN and its
+  signing, to wire with Airtel's documentation and keys.
+- Funding the disbursement wallets (float) from the bank is a journal entry in Fineract (Dr 1210 / 1220, Cr 1200).
 
 ## 7. Reconciliation
 

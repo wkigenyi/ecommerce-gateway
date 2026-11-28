@@ -160,12 +160,31 @@ public record GatewayProperties(
      * @param requireStatement      a mobile money payment is paid out only once the provider's statement shows it
      *                              reached our wallet (docs/accounting-design.md section 6). Off until statements are
      *                              imported routinely, else payouts would wait for them
+     * @param payoutFees            the fee per payout, by method, passed on to the merchant (deducted from what is sent);
+     *                              placeholders until the bank's and the providers' charges are known
      */
     public record Settlement(
             @DefaultValue("50000") long minimumPayout,
             @DefaultValue("WEEKLY") String defaultSchedule,
             @DefaultValue("true") boolean requireSecondApprover,
-            @DefaultValue("false") boolean requireStatement) {}
+            @DefaultValue("false") boolean requireStatement,
+            PayoutFees payoutFees) {
+
+        public long payoutFee(String method) {
+            if (payoutFees == null) {
+                return 0;
+            }
+            return switch (method) {
+                case "BANK" -> payoutFees.bank();
+                case "MTN_WALLET" -> payoutFees.mtnWallet();
+                case "AIRTEL_WALLET" -> payoutFees.airtelWallet();
+                default -> 0;
+            };
+        }
+    }
+
+    public record PayoutFees(@DefaultValue("0") long bank, @DefaultValue("0") long mtnWallet,
+                             @DefaultValue("0") long airtelWallet) {}
 
     public record FeeDefaults(int percentBps, long minFee, Long maxFee) {}
     public record BootstrapAdmin(@DefaultValue("admin") String username, String password) {}
@@ -199,7 +218,19 @@ public record GatewayProperties(
             /* Parallel provider status calls per run. */
             @DefaultValue("8") int concurrency) {}
 
-    public record Providers(Mock mock, Mtn mtn, Airtel airtel, Flutterwave flutterwave) {}
+    public record Providers(Mock mock, Mtn mtn, Airtel airtel, Flutterwave flutterwave,
+                            MtnDisbursement mtnDisbursement) {}
+
+    /**
+     * MTN MoMo Disbursements, for payouts to MTN wallets sent by the gateway. A product of its own at MTN, with its
+     * own subscription key and API user; the address, target environment and currency are MTN's
+     * ({@code gateway.providers.mtn}). Off: MTN wallet payouts are paid by hand, as bank ones are.
+     */
+    public record MtnDisbursement(
+            @DefaultValue("false") boolean enabled,
+            String subscriptionKey,
+            String apiUser,
+            String apiKey) {}
 
     /**
      * Flutterwave's hosted checkout (v3 Standard) for card payments, with the platform's own Flutterwave account:

@@ -32,7 +32,8 @@ public class PayoutSettings {
 
     public enum Method {
         BANK(PaymentChannel.BANK_TRANSFER),
-        MTN_WALLET(PaymentChannel.MTN_DISBURSEMENT);
+        MTN_WALLET(PaymentChannel.MTN_DISBURSEMENT),
+        AIRTEL_WALLET(PaymentChannel.AIRTEL_DISBURSEMENT);
 
         /** The Fineract payment type (and so the GL account the money leaves from). */
         public final PaymentChannel channel;
@@ -116,8 +117,10 @@ public class PayoutSettings {
             bankBranch = blankToNull(u.bankBranch());
         } else {
             Msisdn number = Msisdn.parse(required(u.msisdn(), "msisdn is required for a wallet payout"));
-            if (router.route(number, null) != ProviderCode.MTN) {
-                throw new ApiException(ErrorCode.VALIDATION_FAILED, "msisdn must be an MTN number for MTN_WALLET");
+            ProviderCode network = u.method() == Method.MTN_WALLET ? ProviderCode.MTN : ProviderCode.AIRTEL;
+            if (router.route(number, null) != network) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "msisdn must be an " + network + " number for "
+                        + u.method());
             }
             msisdn = number.value();
         }

@@ -101,6 +101,8 @@ Payouts are calculated, approved and booked by the gateway, but the money itself
 - The MTN Disbursements product and an Airtel disbursement account, each with a funded float: go-live inputs. Build against the MTN sandbox.
 - Payout fees: **decided Nov 27, passed on to the merchant.** The provider's disbursement fee is deducted from the payout, so the merchant receives the net amount; book it with the existing, unused `Payout fee` charge (income 4300). Still to find out: the fee per disbursement from MTN and Airtel.
 
+**Status (Nov 28):** built (V22, UI brief 0023). Approved MTN wallet lines are sent through MTN Disbursements and their result recorded; payout fees are passed on; Airtel wallets are a payout method, paid by hand until Airtel's disbursement API (encrypted PIN) is wired. Tested against a stand-in of MTN's API; a sandbox run needs the Disbursements product keys.
+
 **Done when** an approved batch line to an MTN wallet is paid without anyone leaving the console, and the withdrawal appears in Fineract and passes the nightly check.
 
 ## Gap 4: provider statement import
@@ -197,7 +199,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0023). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0024). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0003), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 
@@ -230,7 +232,7 @@ Decided Nov 27: these are answered or supplied at go-live. Build against the wor
 | Production Fineract (version, URL, tenant, limited service user) | Local Fineract 1.16.1; the connection is already changeable under Settings | 7; Q6 |
 | MTN MoMo and Airtel Money production credentials | Sandbox and UAT | 7 |
 | MTN and Airtel statement export formats (columns, kind words, date format) | Canonical CSV layout; set the real one under `gateway.statements` once collected from the portals; then turn on `PAYOUT_REQUIRE_STATEMENT` | 4 |
-| MTN and Airtel disbursement products, float and fees | MTN Disbursements sandbox; Airtel to follow; fee per payout configurable | 3 |
+| MTN and Airtel disbursement products, float and fees | MTN Disbursements built (keys under `MTN_DISBURSEMENT_*`); Airtel wallets paid by hand until its disbursement API and PIN encryption key are in; payout fees `PAYOUT_FEE_*` (0); float funded by a Fineract journal entry | 3 |
 | Flutterwave negotiated rate | 4.8% (published rate), configurable per fee plan | 1 |
 | Flutterwave account: test and live secret keys, webhook secret hashes, customer email, webhook URL set on the dashboard, merchant bears the fee, "Disable preferred payment methods" off, UGX card collection and next-day UGX settlement confirmed | Adapter built and tested against a stand-in of the documented v3 API; a sandbox run with test keys before go-live | 1 |
 | Messaging accounts (SMTP, Africa's Talking or alternatives) | Configured in Settings; nothing is sent until a provider is set | 5 |

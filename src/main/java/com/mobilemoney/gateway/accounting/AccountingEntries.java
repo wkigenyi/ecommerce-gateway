@@ -60,7 +60,7 @@ public class AccountingEntries {
     public enum Kind {
         AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE, INVOICE_PAYMENT, PAYOUT, CARD_PAYMENT,
         CARD_RELEASE, CARD_RELEASE_IN, CARD_COVER, CARD_COVER_IN,
-        CARD_REFUND, CHARGEBACK, CHARGEBACK_FEE, CHARGEBACK_REVERSAL, CARD_WRITE_OFF;
+        CARD_REFUND, CHARGEBACK, CHARGEBACK_FEE, CHARGEBACK_REVERSAL, CARD_WRITE_OFF, PAYOUT_FEE;
 
         /** Takes money out of its account (a withdrawal in Fineract). */
         public boolean withdrawal() {
@@ -70,7 +70,7 @@ public class AccountingEntries {
 
         /** Charges a fee and moves no money (paid charges in Fineract, no deposit or withdrawal). */
         public boolean feeOnly() {
-            return this == DIRECT_PAYMENT_FEE || this == CHARGEBACK_FEE;
+            return this == DIRECT_PAYMENT_FEE || this == CHARGEBACK_FEE || this == PAYOUT_FEE;
         }
 
         /** A booking of payments' entries (the others have no entries behind them). */

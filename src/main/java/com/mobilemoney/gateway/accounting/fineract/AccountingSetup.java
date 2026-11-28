@@ -37,6 +37,7 @@ public final class AccountingSetup {
         CARD_PROCESSOR_RECEIVABLE("1120", "Card processor receivable (Flutterwave)", GlType.ASSET),
         SETTLEMENT_BANK("1200", "Settlement bank account", GlType.ASSET),
         MTN_DISBURSEMENT_WALLET("1210", "MTN MoMo disbursement wallet", GlType.ASSET),
+        AIRTEL_DISBURSEMENT_WALLET("1220", "Airtel Money disbursement wallet", GlType.ASSET),
         DIRECT_FEES_RECEIVABLE("1300", "Direct merchant fees receivable", GlType.ASSET),
         /** Overdraft portfolio of the card product: merchants owing us after chargebacks or refunds. */
         MERCHANT_CARD_RECEIVABLE("1310", "Merchant card receivable", GlType.ASSET),
@@ -87,6 +88,8 @@ public final class AccountingSetup {
         BANK_TRANSFER("Bank transfer", "Transfer through the settlement bank account", GlAccount.SETTLEMENT_BANK),
         MTN_DISBURSEMENT("MTN disbursement", "MTN MoMo payout from the disbursement wallet",
                 GlAccount.MTN_DISBURSEMENT_WALLET),
+        AIRTEL_DISBURSEMENT("Airtel disbursement", "Airtel Money payout from the disbursement wallet",
+                GlAccount.AIRTEL_DISBURSEMENT_WALLET),
         /** Card payments collected by Flutterwave, and refunds and chargebacks it takes back. */
         FLUTTERWAVE_CARD("Flutterwave card", "Card money held by Flutterwave until it settles",
                 GlAccount.CARD_PROCESSOR_RECEIVABLE),

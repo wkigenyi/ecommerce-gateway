@@ -134,6 +134,13 @@ gateway:
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
+    mtn-disbursement:
+      # Payouts to MTN wallets sent by the gateway (MTN MoMo Disbursements, a product of its own with its own
+      # subscription key and API user). Off: MTN wallet payouts are paid by hand from the CSV, like bank ones.
+      enabled: ${MTN_DISBURSEMENT_ENABLED:false}
+      subscription-key: ${MTN_DISBURSEMENT_SUBSCRIPTION_KEY:}
+      api-user: ${MTN_DISBURSEMENT_API_USER:}
+      api-key: ${MTN_DISBURSEMENT_API_KEY:}
     flutterwave:
       # Card payments through Flutterwave's hosted checkout (v3 Standard), on the platform's Flutterwave account.
       # TEST payments use the test keys (when the mock is off), LIVE payments the live keys. Keys are go-live inputs.
@@ -194,6 +201,12 @@ gateway:
     # Pay out mobile money only once the MTN or Airtel statement shows it reached our wallet. Turn on once
     # statements are imported routinely; until then payouts would wait for them.
     require-statement: ${PAYOUT_REQUIRE_STATEMENT:false}
+    # The fee per payout (UGX), passed on to the merchant: deducted from what is sent, booked as the payout fee.
+    # Placeholders until the bank's and MTN's / Airtel's disbursement charges are known.
+    payout-fees:
+      bank: ${PAYOUT_FEE_BANK:0}
+      mtn-wallet: ${PAYOUT_FEE_MTN:0}
+      airtel-wallet: ${PAYOUT_FEE_AIRTEL:0}
   # Layout of the MTN and Airtel statement exports (CSV), per provider: see StatementFormats. The real exports are
   # still to be collected from the providers' portals; until then the canonical columns are expected
   # (transaction_id, external_id, kind, amount, fee, occurred_at, description).

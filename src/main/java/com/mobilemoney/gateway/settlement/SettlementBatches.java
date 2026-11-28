@@ -17,11 +17,15 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobilemoney.gateway.accounting.AccountingBookings;
+import com.mobilemoney.gateway.accounting.AccountingEntries;
+import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
+import com.mobilemoney.gateway.provider.mtn.MtnDisbursement;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
@@ -58,7 +62,15 @@ public class SettlementBatches {
                        String currency, LineStatus status, PayoutSettings.Method method, String bankName,
                        String bankBranch, String accountName, String accountNumber, String msisdn, String reference,
                        LocalDate paidOn, String recordedBy, String failureReason, String bookingKey,
-                       AccountingBookings.Status bookingStatus, Instant createdAt, Instant updatedAt) {}
+                       AccountingBookings.Status bookingStatus, Instant createdAt, Instant updatedAt, long fee,
+                       long netAmount, SendStatus sendStatus, String providerStatus, String lastSendError) {}
+
+    /**
+     * Sending by the gateway (MTN wallets with MTN Disbursements on); null when the line is paid by hand.
+     * QUEUED: approved, not sent; SENT: MTN has it; UNKNOWN: the answer to a send was lost, the status check
+     * decides; DONE: MTN answered, the line is PAID or FAILED.
+     */
+    public enum SendStatus { QUEUED, SENT, UNKNOWN, DONE }
 
     public record BatchDetail(Batch batch, List<Line> lines) {}
 
@@ -94,9 +106,11 @@ public class SettlementBatches {
     private final AccountingBookings bookings;
     private final GatewayProperties props;
     private final Clock clock;
+    private final ObjectProvider<MtnDisbursement> disbursement;
 
     public SettlementBatches(JdbcClient jdbc, PayoutSettings settings, AccountingBookings bookings,
-                             GatewayProperties props, Clock clock) {
+                             GatewayProperties props, Clock clock, ObjectProvider<MtnDisbursement> disbursement) {
+        this.disbursement = disbursement;
         this.jdbc = jdbc;
         this.settings = settings;
         this.bookings = bookings;
@@ -122,10 +136,11 @@ public class SettlementBatches {
         long unconfirmed = props.settlement().requireStatement() ? unconfirmed(merchantId) : 0;
         Long value = jdbc.sql("""
                         select coalesce(a.fineract_balance, 0)
-                               - coalesce((select sum(b.amount) from accounting_bookings b
-                                           -- payouts, and covers of an overdrawn card account, not in the
-                                           -- balance read yet; released card money only counts once it is
-                                           where b.merchant_id = a.merchant_id and b.kind in ('PAYOUT', 'CARD_COVER')
+                               - coalesce((select sum(b.amount + b.fee) from accounting_bookings b
+                                           -- payouts and their fees, and covers of an overdrawn card account, not in
+                                           -- the balance read yet; released card money only counts once it is
+                                           where b.merchant_id = a.merchant_id
+                                             and b.kind in ('PAYOUT', 'PAYOUT_FEE', 'CARD_COVER')
                                              and (b.status <> 'POSTED' or a.balance_synced_at is null
                                                   or b.posted_at > a.balance_synced_at)), 0)
                                - coalesce((select sum(l.amount) from payout_lines l
@@ -176,7 +191,10 @@ public class SettlementBatches {
         List<Candidate> out = new ArrayList<>();
         for (Row r : rows) {
             Optional<PayoutSettings.Settings> s = settings.get(r.id());
-            long minimum = s.map(PayoutSettings.Settings::minimumPayout).orElse(settings.platformMinimum());
+            long fee = s.map(x -> props.settlement().payoutFee(x.method().name())).orElse(0L);
+            // A payout must be more than its fee.
+            long minimum = Math.max(s.map(PayoutSettings.Settings::minimumPayout).orElse(settings.platformMinimum()),
+                    fee + 1);
             PayoutSettings.Schedule schedule = s.map(PayoutSettings.Settings::schedule)
                     .orElse(settings.platformSchedule());
             long available = available(r.id());
@@ -248,13 +266,14 @@ public class SettlementBatches {
         for (Candidate c : chosen) {
             PayoutSettings.Settings s = settings.get(c.merchantId()).orElseThrow();
             jdbc.sql("""
-                            insert into payout_lines (id, batch_id, merchant_id, amount, currency, status, method,
+                            insert into payout_lines (id, batch_id, merchant_id, amount, fee, currency, status, method,
                                                       bank_name, bank_branch, account_name, account_number, msisdn,
                                                       created_at, updated_at)
-                            values (:id, :batch, :m, :amount, 'UGX', 'PENDING', :method, :bank, :branch, :name,
+                            values (:id, :batch, :m, :amount, :fee, 'UGX', 'PENDING', :method, :bank, :branch, :name,
                                     :number, :msisdn, :now, :now)
                             """)
                     .param("id", Ids.newId()).param("batch", batchId).param("m", c.merchantId())
+                    .param("fee", feeFor(s.method(), c.available()))
                     .param("amount", c.available()).param("method", s.method().name()).param("bank", s.bankName())
                     .param("branch", s.bankBranch()).param("name", s.accountName())
                     .param("number", s.accountNumber()).param("msisdn", s.msisdn()).param("now", now)
@@ -307,9 +326,9 @@ public class SettlementBatches {
         requireStatus(lockBatch(batchId), BatchStatus.DRAFT, "change its lines");
         Line l = line(batchId, lineId);
         long max = availableExcept(l.merchantId(), lineId);
-        if (amount < 1 || amount > max) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "amount must be between 1 and " + max
-                    + " (what " + l.merchantCode() + " has available)");
+        if (amount <= l.fee() || amount > max) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "amount must be more than the payout fee of "
+                    + l.fee() + " and at most " + max + " (what " + l.merchantCode() + " has available)");
         }
         jdbc.sql("update payout_lines set amount = :a, updated_at = :now where id = :id")
                 .param("a", amount).param("now", Timestamp.from(clock.instant())).param("id", lineId).update();
@@ -350,6 +369,20 @@ public class SettlementBatches {
         jdbc.sql("update settlement_batches set status = 'APPROVED', approved_by = :by, approved_at = :now "
                         + "where id = :id")
                 .param("by", by).param("now", Timestamp.from(clock.instant())).param("id", batchId).update();
+        if (disbursement.getIfAvailable() != null) {
+            // The gateway sends these itself (PayoutSender); the reference is fixed now, before any send.
+            for (Line l : lines) {
+                if (l.method() == PayoutSettings.Method.MTN_WALLET) {
+                    jdbc.sql("""
+                                    update payout_lines set send_status = 'QUEUED', disbursement_ref = :ref,
+                                                            next_send_at = :now
+                                    where id = :id
+                                    """)
+                            .param("ref", Ids.newId()).param("now", Timestamp.from(clock.instant()))
+                            .param("id", l.id()).update();
+                }
+            }
+        }
         log.info("Settlement batch {} approved by {}", b.number(), by);
         return detail(batchId);
     }
@@ -359,30 +392,84 @@ public class SettlementBatches {
     public BatchDetail markPaid(UUID batchId, UUID lineId, String reference, LocalDate paidOn, String by) {
         requireStatus(lockBatch(batchId), BatchStatus.APPROVED, "record payouts");
         Line l = pendingLine(batchId, lineId);
+        requireNotSending(l);
         if (paidOn.isAfter(today())) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "paidOn cannot be in the future");
         }
-        String ref = reference.trim();
-        long bookingId = bookings.queuePayout(lineId, l.merchantId(), l.amount(), l.currency(), l.method().channel,
-                ref, paidOn);
+        paid(batchId, l, reference.trim(), paidOn, by);
+        return detail(batchId);
+    }
+
+    /**
+     * Books the payout: a withdrawal of what the merchant received, then, if there is one, the payout fee as a
+     * booking of its own (Fineract does not roll back a withdrawal in a batch).
+     */
+    private void paid(UUID batchId, Line l, String ref, LocalDate paidOn, String by) {
+        long bookingId = bookings.queuePayout(l.id(), l.merchantId(), l.amount() - l.fee(), l.currency(),
+                l.method().channel, ref, paidOn);
+        Long feeBooking = l.fee() > 0 ? bookings.queueSingle("pf-" + AccountingBookings.shortId(l.id()),
+                AccountingEntries.Kind.PAYOUT_FEE, l.merchantId(), SavingsProduct.MERCHANT_SETTLEMENT, 0, l.fee(),
+                l.currency(), null, ref, paidOn, bookingId) : null;
         jdbc.sql("""
                         update payout_lines set status = 'PAID', reference = :ref, paid_on = :paidOn, recorded_by = :by,
-                            booking_id = :booking, updated_at = :now
+                            booking_id = :booking, fee_booking_id = :feeBooking, updated_at = :now,
+                            send_status = case when send_status is null then null else 'DONE' end
                         where id = :id
                         """)
                 .param("ref", ref).param("paidOn", Date.valueOf(paidOn)).param("by", by).param("booking", bookingId)
-                .param("now", Timestamp.from(clock.instant())).param("id", lineId).update();
-        log.info("Payout of {} {} to {} recorded as paid ({}), by {}", l.amount(), l.currency(), l.merchantCode(),
-                ref, by);
+                .param("feeBooking", feeBooking).param("now", Timestamp.from(clock.instant())).param("id", l.id())
+                .update();
+        log.info("Payout of {} {} (fee {}) to {} recorded as paid ({}), by {}", l.amount(), l.currency(), l.fee(),
+                l.merchantCode(), ref, by);
         completeIfDone(batchId);
-        return detail(batchId);
+    }
+
+    /** For the sender: MTN paid the line. */
+    @Transactional
+    public void sentAndPaid(UUID batchId, UUID lineId, String providerReference) {
+        lockBatch(batchId);
+        Line l = pendingLine(batchId, lineId);
+        paid(batchId, l, providerReference == null ? "MTN " + lineId : providerReference, today(), SENDER);
+    }
+
+    /** For the sender: MTN did not pay the line; the amount is available again. */
+    @Transactional
+    public void sentAndFailed(UUID batchId, UUID lineId, String reason) {
+        lockBatch(batchId);
+        pendingLine(batchId, lineId);
+        failed(batchId, lineId, reason, SENDER);
+        jdbc.sql("update payout_lines set send_status = 'DONE' where id = :id").param("id", lineId).update();
+    }
+
+    /** The payout fee for a line of {@code amount} paid by {@code method}; a payout must be more than its fee. */
+    private long feeFor(PayoutSettings.Method method, long amount) {
+        long fee = props.settlement().payoutFee(method.name());
+        if (fee >= amount) {
+            throw new ApiException(ErrorCode.CONFLICT, "A payout of " + amount + " is not more than its fee of " + fee);
+        }
+        return fee;
+    }
+
+    /** Who records the lines the gateway sends itself. */
+    public static final String SENDER = "mtn-disbursement";
+
+    private static void requireNotSending(Line l) {
+        if (l.sendStatus() != null && l.sendStatus() != SendStatus.DONE) {
+            throw new ApiException(ErrorCode.CONFLICT, "The gateway is sending this payout to MTN ("
+                    + l.sendStatus() + "); its result is recorded automatically");
+        }
     }
 
     /** APPROVED only: the money could not be sent (e.g. the bank rejected it). The amount is available again. */
     @Transactional
     public BatchDetail markFailed(UUID batchId, UUID lineId, String reason, String by) {
         requireStatus(lockBatch(batchId), BatchStatus.APPROVED, "record payouts");
-        pendingLine(batchId, lineId);
+        requireNotSending(pendingLine(batchId, lineId));
+        failed(batchId, lineId, reason, by);
+        return detail(batchId);
+    }
+
+    private void failed(UUID batchId, UUID lineId, String reason, String by) {
         jdbc.sql("""
                         update payout_lines set status = 'FAILED', failure_reason = :reason, recorded_by = :by,
                             updated_at = :now
@@ -391,7 +478,6 @@ public class SettlementBatches {
                 .param("reason", reason.trim()).param("by", by).param("now", Timestamp.from(clock.instant()))
                 .param("id", lineId).update();
         completeIfDone(batchId);
-        return detail(batchId);
     }
 
     /** DRAFT, or APPROVED with nothing paid yet. */
@@ -404,6 +490,11 @@ public class SettlementBatches {
         if (b.paid() > 0) {
             throw new ApiException(ErrorCode.CONFLICT,
                     "Some payouts are recorded as paid; mark the others FAILED instead of cancelling");
+        }
+        if (detail(batchId).lines().stream().anyMatch(l -> l.status() == LineStatus.PENDING
+                && (l.sendStatus() == SendStatus.SENT || l.sendStatus() == SendStatus.UNKNOWN))) {
+            throw new ApiException(ErrorCode.CONFLICT,
+                    "Some payouts have been sent to MTN; wait for their result instead of cancelling");
         }
         Timestamp now = Timestamp.from(clock.instant());
         jdbc.sql("update payout_lines set status = 'CANCELLED', updated_at = :now where batch_id = :b "
@@ -428,7 +519,7 @@ public class SettlementBatches {
             }
             sb.append(String.join(",", csv(l.merchantCode()), l.method().name(), csv(l.bankName()),
                     csv(l.bankBranch()), csv(l.accountName()), csv(l.accountNumber()), csv(l.msisdn()),
-                    String.valueOf(l.amount()), l.currency(), csv(d.batch().number() + " " + l.merchantCode()),
+                    String.valueOf(l.netAmount()), l.currency(), csv(d.batch().number() + " " + l.merchantCode()),
                     l.status().name())).append('\n');
         }
         return sb.toString();
@@ -495,7 +586,10 @@ public class SettlementBatches {
                 rs.getString("msisdn"), rs.getString("reference"), paidOn == null ? null : paidOn.toLocalDate(),
                 rs.getString("recorded_by"), rs.getString("failure_reason"), rs.getString("booking_key"),
                 bookingStatus == null ? null : AccountingBookings.Status.valueOf(bookingStatus),
-                instant(rs, "created_at"), instant(rs, "updated_at"));
+                instant(rs, "created_at"), instant(rs, "updated_at"), rs.getLong("fee"),
+                rs.getLong("amount") - rs.getLong("fee"),
+                rs.getString("send_status") == null ? null : SendStatus.valueOf(rs.getString("send_status")),
+                rs.getString("provider_status"), rs.getString("last_send_error"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

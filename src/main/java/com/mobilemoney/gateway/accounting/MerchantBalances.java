@@ -71,7 +71,7 @@ public class MerchantBalances {
                             -- (and refunds, chargebacks with their fees and reversals, write-offs on the card account)
                             select ip.product,
                                    case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER', 'CARD_REFUND',
-                                                         'CHARGEBACK', 'CHARGEBACK_FEE') then 0
+                                                         'CHARGEBACK', 'CHARGEBACK_FEE', 'PAYOUT_FEE') then 0
                                         else ip.amount end,
                                    case when ip.kind in ('PAYOUT', 'CARD_RELEASE', 'CARD_COVER', 'CARD_REFUND',
                                                          'CHARGEBACK') then ip.amount
@@ -83,7 +83,8 @@ public class MerchantBalances {
                             where ip.merchant_id = :m
                               and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT', 'CARD_RELEASE', 'CARD_RELEASE_IN',
                                               'CARD_COVER', 'CARD_COVER_IN', 'CARD_REFUND', 'CHARGEBACK',
-                                              'CHARGEBACK_FEE', 'CHARGEBACK_REVERSAL', 'CARD_WRITE_OFF')
+                                              'CHARGEBACK_FEE', 'CHARGEBACK_REVERSAL', 'CARD_WRITE_OFF',
+                                              'PAYOUT_FEE')
                         )
                         select p.product, a.status, a.fineract_account_no, a.fineract_balance, a.balance_synced_at,
                                coalesce(sum(e.amount - e.fee - e.vat) filter (where e.pending), 0) as pending,

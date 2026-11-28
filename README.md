@@ -376,6 +376,12 @@ send the money itself yet.
   - `PATCH` / `DELETE .../{id}/lines/{lineId}` (`{"amount"}`, DRAFT only), and `POST .../{id}/approve`,
     `POST .../{id}/cancel`.
   - `POST .../{id}/lines/{lineId}/paid {"reference","paidOn"}`, `POST .../{id}/lines/{lineId}/failed {"reason"}`.
+  - MTN wallet lines are sent by the gateway when `MTN_DISBURSEMENT_ENABLED=true` (with
+    `MTN_DISBURSEMENT_SUBSCRIPTION_KEY`, `MTN_DISBURSEMENT_API_USER`, `MTN_DISBURSEMENT_API_KEY`; MTN's address,
+    environment and currency are the Collections ones): queued at approval, sent with a reference fixed then,
+    checked until MTN answers (a lost answer is never sent blindly again), and recorded paid or failed. Payout fees
+    per method (`PAYOUT_FEE_BANK`, `PAYOUT_FEE_MTN`, `PAYOUT_FEE_AIRTEL`, 0) are deducted from what is sent. Airtel
+    wallets (`AIRTEL_WALLET`) are paid by hand for now.
 - Portal: `GET /api/ui/portal/payouts`: the merchant's payout details (masked), available, schedule and minimum,
   and its payouts.
 

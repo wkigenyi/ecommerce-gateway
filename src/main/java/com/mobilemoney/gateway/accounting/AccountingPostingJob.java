@@ -229,6 +229,7 @@ public class AccountingPostingJob {
                 case AGGREGATOR_PAYMENT -> FeeCharge.COLLECTION_FEE;
                 case CARD_PAYMENT -> FeeCharge.CARD_FEE;
                 case CHARGEBACK_FEE -> FeeCharge.CHARGEBACK_FEE;
+                case PAYOUT_FEE -> FeeCharge.PAYOUT_FEE;
                 default -> FeeCharge.PLATFORM_FEE;
             };
             // A withdrawal is always alone in its batch (its fee 0): Fineract does not roll one back (Q9).
