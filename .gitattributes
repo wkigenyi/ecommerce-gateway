@@ -4,3 +4,4 @@
 *.sh text eol=lf
 /deploy/env.template text eol=lf
 /deploy/Caddyfile text eol=lf
+/deploy/nginx-site.conf text eol=lf

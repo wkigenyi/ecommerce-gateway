@@ -1,7 +1,8 @@
 # Installing the gateway on a VM
 
-Installs the gateway, its own Postgres and Caddy with Docker on Ubuntu or Debian. Caddy serves HTTPS and gets and
-renews the certificate itself (Let's Encrypt, free). Fineract and the web console are installed separately and
+Installs the gateway and its own Postgres with Docker on Ubuntu or Debian. HTTPS comes from Caddy, which gets and
+renews its certificate itself (Let's Encrypt, free), or from [a web server the VM already
+has](#on-a-vm-that-already-has-nginx). Fineract and the web console are installed separately and
 connect over the network.
 
 A new install has the payment simulator on and no real provider connected. Before real payments, work through the
@@ -19,6 +20,9 @@ production checklist in the [main README](../README.md#production-checklist).
   SSH from your address only. Nothing else.
 
 Set the port rules in the cloud provider's firewall: ports that Docker publishes bypass `ufw`.
+
+Check which ports are taken with `sudo ss -ltnp`. **If something already has 80 or 443, use the Nginx section
+below**, not the plain `setup.sh` command.
 
 ## Install
 
@@ -44,6 +48,31 @@ Then:
 4. Set up the nightly backup (below).
 
 The containers start again by themselves after a reboot.
+
+## On a VM that already has Nginx
+
+Nginx keeps ports 80 and 443 and serves HTTPS for the gateway too. Our Caddy stays off, and the gateway listens on
+`127.0.0.1:8180` only. In the steps above, replace the `setup.sh` line with:
+
+```bash
+./setup.sh pay.example.com --behind-proxy        # --port <n> if 8180 is taken
+```
+
+Then add the site. Nginx's other sites are not touched, and `nginx -t` checks everything before the reload:
+
+```bash
+sudo cp nginx-site.conf /etc/nginx/conf.d/mobile-money-gateway.conf
+sudo nano /etc/nginx/conf.d/mobile-money-gateway.conf      # server_name; the port if not 8180
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d pay.example.com --redirect         # certificate, HTTPS and the redirect from HTTP
+```
+
+If `nginx -T` shows no `include /etc/nginx/conf.d/*.conf`, put the file where the other sites are. If the VM's
+certificates do not come from certbot (a wildcard, for example), add `listen 443 ssl;`, `ssl_certificate` and
+`ssl_certificate_key` to the file as the other sites have them.
+
+Where this guide mentions Caddy or `CONSOLE_IP`, use Nginx instead: `set_real_ip_from` in the site file is the
+console server's IP, and a console on the same VM is one more Nginx site.
 
 ## Connecting the other parts
 
@@ -98,7 +127,8 @@ Copy `deploy/backups` off the VM as well: a backup on the same disk is lost with
 ./backup.sh
 docker tag mobile-money-gateway:local mobile-money-gateway:previous
 git pull
-docker compose build && docker compose up -d --wait && docker compose restart caddy
+docker compose build && docker compose up -d --wait
+docker compose restart caddy                     # only when Caddy is used
 ```
 
 To go back, `git checkout <the commit before>`, build and start again. If the new version changed the database
