@@ -12,11 +12,11 @@ is for people running the gateway.
 
 ```bash
 docker compose up -d postgres          # Postgres on localhost:5433
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
 Or, on Windows, `powershell -ExecutionPolicy Bypass -File scripts/dev-restart.ps1`: starts Postgres, stops a
-running gateway, starts it in the background (log in `target/dev-server.log`) and waits until it is healthy.
+running gateway, starts it in the background (log in `build/dev-server.log`) and waits until it is healthy.
 
 Backend changes that need web UI work are handed over as briefs in [docs/ui-handoff](docs/ui-handoff/README.md).
 
@@ -41,7 +41,8 @@ Fixed so they don't collide with other projects on the same machine (3000 is lef
 - API docs: http://localhost:8080/swagger-ui
 - Webhook sink (echoes requests, see `docker compose logs -f webhook-sink`): http://localhost:8081
 
-Run tests (needs Docker for Testcontainers): `./mvnw test`
+Run tests (needs Docker for Testcontainers): `./gradlew test`, or faster with several test
+processes, `./gradlew test -PtestForks=4`
 
 ## Onboarding a merchant (admin API, HTTP Basic)
 

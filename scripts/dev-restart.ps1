@@ -1,7 +1,7 @@
 # Restarts the gateway locally with the dev profile (Postgres and Fineract started if needed) and waits until
 # it is healthy.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/dev-restart.ps1 [-TimeoutSeconds 180]
-# Log: target/dev-server.log (stdout) and target/dev-server.err.log (stderr).
+# Log: build/dev-server.log (stdout) and build/dev-server.err.log (stderr).
 param([int]$TimeoutSeconds = 180)
 
 $ErrorActionPreference = 'Stop'
@@ -33,14 +33,14 @@ if ($listener) {
     }
 }
 
-$target = Join-Path $root 'target'
-New-Item -ItemType Directory -Force $target | Out-Null
-$log = Join-Path $target 'dev-server.log'
-$errLog = Join-Path $target 'dev-server.err.log'
+$build = Join-Path $root 'build'
+New-Item -ItemType Directory -Force $build | Out-Null
+$log = Join-Path $build 'dev-server.log'
+$errLog = Join-Path $build 'dev-server.err.log'
 
 Write-Host "Starting gateway (log: $log)"
-$started = Start-Process -FilePath (Join-Path $root 'mvnw.cmd') `
-    -ArgumentList 'spring-boot:run', '-Dspring-boot.run.profiles=dev' `
+$started = Start-Process -FilePath (Join-Path $root 'gradlew.bat') `
+    -ArgumentList 'bootRun', '--args=--spring.profiles.active=dev' `
     -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError $errLog
 
