@@ -1,0 +1,20 @@
+# HTTPS in front of the gateway. Caddy gets and renews the certificate for DOMAIN by itself.
+{
+	servers {
+		# The console server passes on the payer's address in X-Forwarded-For. From anyone else it is ignored.
+		trusted_proxies static {$CONSOLE_IP}
+		trusted_proxies_strict
+	}
+}
+
+# No access log on purpose: checkout URLs hold a token that works like a password.
+{$DOMAIN} {
+	encode
+	reverse_proxy gateway:8080 {
+		# One address, already worked out by Caddy, so the gateway only has to trust Caddy.
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+# Other sites on this VM (for example the console), one file each. Not in git.
+import /etc/caddy/sites/*.caddy

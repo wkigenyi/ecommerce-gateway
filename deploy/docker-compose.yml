@@ -1,0 +1,85 @@
+# The gateway, its own Postgres and Caddy (HTTPS) on a VM. Fineract and the web console are installed separately and connect
+# over the network. See deploy/README.md. Settings come from deploy/.env (created by setup.sh).
+name: mobile-money-gateway
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "10"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: momo
+      POSTGRES_USER: momo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run setup.sh first}
+    # No published port: only the gateway reaches the database.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U momo -d momo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  gateway:
+    build: ..
+    image: mobile-money-gateway:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/momo
+      DB_USERNAME: momo
+      PORT: "8080"
+    # Lets the gateway reach services on the VM itself (for example Fineract) as host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # No published port: everything comes in through Caddy.
+    mem_limit: 1536m
+    healthcheck:
+      # The image has no curl or wget.
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\n\r\n' >&3 && grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+    stop_grace_period: 40s
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    environment:
+      DOMAIN: ${DOMAIN:?run setup.sh first}
+      CONSOLE_IP: ${CONSOLE_IP:-127.0.0.1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "80:80"         # certificate checks, and redirects to HTTPS
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      # Certificates: keep this volume, Let's Encrypt limits how often they are issued.
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:

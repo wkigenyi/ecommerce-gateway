@@ -8,6 +8,8 @@ Java 25 · Spring Boot 4.2 · PostgreSQL · Flyway
 **Integrating as a merchant?** Read the [merchant integration guide](docs/merchant-integration.md). This README
 is for people running the gateway.
 
+**Installing it on a VM?** Follow [deploy/README.md](deploy/README.md).
+
 ## Local development
 
 ```bash
