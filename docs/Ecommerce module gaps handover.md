@@ -223,7 +223,7 @@ The repositories already have a working handover convention. Use it, so each gap
 - Operator onboarding only, no self sign-up (gap 7)
 - Webhooks: internal addresses refused, https for LIVE, retries go to the current URL, missed events kept and resendable (Dec 29, UI brief 0027). Still open: separate TEST and LIVE URLs and secrets, an overlap when a secret is replaced, refund and dispute events
 - New merchants start in test mode with a TEST key; an admin approves LIVE; contact email and phone are required (Dec 29, UI brief 0026)
-- The storefront's connection details move into an InvenTree plugin, tested before they are saved, and currency and limits come from the gateway (Dec 29, `docs/storefront-connection-plugin.md`). Built: the gateway's `GET /api/v1/capabilities` and `GET /api/v1/webhooks/{id}`. To do: the plugin and the storefront changes
+- The storefront's connection details move into an InvenTree plugin, tested before they are saved, and currency and limits come from the gateway (Dec 29, `docs/storefront-connection-plugin.md`). Built: the gateway's `GET /api/v1/capabilities` and `GET /api/v1/webhooks/{id}`. The plugin is built too (`D:\projects\inventree-storefront-payments`). To do: the storefront changes
 
 **Go-live inputs, not blockers**
 

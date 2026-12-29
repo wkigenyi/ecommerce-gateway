@@ -1,6 +1,7 @@
 # Storefront connection: InvenTree plugin and storefront changes
 
-Status: specification, nothing built yet except the gateway part (section 2). Written Dec 29, 2026.
+Status (Dec 29, 2026): the gateway part (section 2) and the plugin (sections 3 and 4) are built. The storefront part
+(section 5) is not. The plugin is `D:\projects\inventree-storefront-payments`; its README is the reference for its addresses.
 
 ## 1. What we want
 
@@ -31,7 +32,7 @@ Both use the merchant's API key. The full description is in `merchant-integratio
 
 ## 3. Plugin
 
-A new Python package in its own repository, for example `inventree-storefront-payments`, installed from the Plugins
+A Python package in its own repository, `inventree-storefront-payments`, installed from the Plugins
 page. It uses `SettingsMixin` and `UrlsMixin`, so **Enable URL integration** must be on in InvenTree's system settings.
 
 ### What it keeps
@@ -80,7 +81,7 @@ Under `/plugin/<slug>/`. Every one needs a signed-in user or token; check the ri
 - `reader` is inside the encrypted value on purpose. As an ordinary setting, any staff user could name themselves.
 - Answer `GET connection/` with `Cache-Control: no-store`, and refuse it over http unless the address is local.
 - States: `NOT_CONNECTED`, `CONNECTED`, `LOCKED`.
-- Record who changed what and when (the last 50 changes, no secrets) in a third setting.
+- Record who changed what and when (the last 10 changes or as many as fit, no secrets) in a third setting.
 
 ## 4. The checks
 
@@ -98,9 +99,10 @@ the required ones pass; otherwise the connection in use stays as it was.
 | 7 | The gateway sends webhooks to this storefront | `webhook.url` equals `<storefrontUrl>/api/sales/payments/webhook[/<accountName>]`, and there is no `webhook.problem` | not saved, shows the address to set at the gateway |
 | 8 | The webhook secret is the right one | `POST /api/v1/webhooks/test`, then `GET /api/v1/webhooks/{webhookId}` every second for up to 20 seconds until `DELIVERED` or `attempts` is above 0 | not saved; `lastResponseCode` 400 means the wrong secret |
 
-- Warn, but save: a LIVE key with a card method that is not available; a customer in InvenTree with another currency.
-- Check 8 needs the storefront to know the new secret before it is in use. During a test it also accepts the
-  candidate's secret, **only for `webhook.test` events**, and only until the test ends or 2 minutes pass.
+- Warn, but save: a storefront user with more or fewer rights than it should have; a customer in InvenTree with another currency.
+- Check 8 needs the storefront to know the new secret before it is in use. While a test runs (2 minutes at
+  most) it checks **`webhook.test` events with the candidate's secret only**. If the current secret passed too, a wrong new
+  one would go unnoticed. All other events are checked with the current secret only.
 - The plugin does not set the webhook URL at the gateway: an API key cannot do that, and should not. A person sets it
   in the portal.
 
@@ -118,9 +120,9 @@ the required ones pass; otherwise the connection in use stays as it was.
    checks every request itself.
 4. **When the gateway refuses** with `UNSUPPORTED_CURRENCY`, `AMOUNT_LIMIT_EXCEEDED`, `PAYMENT_METHOD_NOT_ENABLED` or
    `CARD_PAYMENTS_TEST_ONLY`, read the capabilities again at once: they have changed.
-5. **`POST /api/sales/payments/connection-check`**, called by the plugin: body `{nonce}`. The storefront reads
-   `GET connection/` with its own token and answers with an HMAC-SHA256 of the nonce under the candidate's webhook
-   secret. That proves it reads this very connection, without sending a secret. Limit it to a few calls a minute.
+5. **`POST /api/sales/payments/connection-check`**, called by the plugin: body `{id, nonce}`. The storefront reads
+   `GET connection/` with its own token and answers with an HMAC-SHA256 of
+   `connection-check:<id>:<nonce>` under the webhook secret of the connection or candidate with that `id`. That proves it reads this very connection, without sending a secret. Limit it to a few calls a minute.
 6. **Settings, Payments** keeps its place and look, but works through the plugin's addresses. It shows the checks one
    by one. If the plugin is missing or off, it says so and links to the Plugins page.
 
@@ -159,5 +161,4 @@ list, edited under *Other businesses*; keys and webhook secrets leave it.
 
 ## 8. To confirm
 
-- The InvenTree version in production. This was read against 1.6.0 dev; check the plugin settings rules on yours.
-- The repository for the plugin, and who builds it.
+- The InvenTree version in production. The plugin was tested with 1.7.3 (`inventree/inventree:stable`).
