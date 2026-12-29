@@ -129,12 +129,12 @@ public class WebhookOutbox {
                 .param("now", Timestamp.from(now)).update();
     }
 
-    /** The newest event with an attempt to this URL. */
+    /** The event most recently tried at this URL, which need not be the newest one. */
     public Optional<WebhookDelivery> latestAttempted(UUID merchantId, String url) {
         return jdbc.sql("""
                         select * from webhook_outbox
                         where merchant_id = :merchantId and target_url = :url and attempts > 0
-                        order by created_at desc limit 1
+                        order by coalesce(last_attempt_at, delivered_at, created_at) desc limit 1
                         """)
                 .param("merchantId", merchantId).param("url", url).query(WebhookOutbox::map).optional();
     }
@@ -153,7 +153,7 @@ public class WebhookOutbox {
         jdbc.sql("""
                         update webhook_outbox
                         set status = 'DELIVERED', attempts = attempts + 1, last_response_code = :code,
-                            last_error = null, delivered_at = :now
+                            last_error = null, delivered_at = :now, last_attempt_at = :now
                         where id = :id
                         """)
                 .param("id", id)
@@ -167,7 +167,7 @@ public class WebhookOutbox {
         jdbc.sql("""
                         update webhook_outbox
                         set attempts = attempts + 1, last_response_code = :code, last_error = :error,
-                            status = :status, next_attempt_at = :next
+                            status = :status, next_attempt_at = :next, last_attempt_at = :now
                         where id = :id
                         """)
                 .param("id", id)
@@ -175,6 +175,7 @@ public class WebhookOutbox {
                 .param("error", error == null ? null : truncate(error, 1024))
                 .param("status", nextAttemptAt == null ? Status.DEAD.name() : Status.PENDING.name())
                 .param("next", Timestamp.from(nextAttemptAt == null ? now : nextAttemptAt))
+                .param("now", Timestamp.from(now))
                 .update();
     }
 

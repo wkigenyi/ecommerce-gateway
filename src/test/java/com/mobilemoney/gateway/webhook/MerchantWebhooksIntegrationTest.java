@@ -117,6 +117,23 @@ class MerchantWebhooksIntegrationTest extends IntegrationTest {
                 .isEqualTo("SKIPPED");
     }
 
+    /** A newer event failed; once the endpoint is fixed, an older one resent to it shows that it works. */
+    @Test
+    void theCheckGoesByTheLatestAttemptNotTheNewestEvent() throws Exception {
+        server.stubFor(WireMock.post(urlEqualTo("/fixed-later")).willReturn(aResponse().withStatus(503)));
+        TestMerchant m = newMerchant("AGGREGATOR", "TEST", url("/fixed-later"));
+        String older = pay(m, null);
+        awaitStatus(older, "DEAD");
+        String newer = pay(m, null);
+        awaitStatus(newer, "DEAD");
+        check(m).andExpect(jsonPath("$.state").value("FAILING"));
+
+        server.stubFor(WireMock.post(urlEqualTo("/fixed-later")).willReturn(aResponse().withStatus(200)));
+        mvc.perform(post("/api/admin/webhooks/{id}/replay", delivery(older)).with(admin())).andExpect(status().isOk());
+        awaitStatus(older, "DELIVERED");
+        check(m).andExpect(jsonPath("$.state").value("WORKING")).andExpect(jsonPath("$.lastError").doesNotExist());
+    }
+
     @Test
     void aPaymentsOwnCallbackUrlStaysItsTarget() throws Exception {
         TestMerchant m = newMerchant("AGGREGATOR", "TEST", url("/good"));

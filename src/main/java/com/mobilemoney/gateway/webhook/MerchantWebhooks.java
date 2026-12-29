@@ -22,7 +22,7 @@ public class MerchantWebhooks {
     /** How far back {@link #resendMissed} goes. */
     static final Duration RESEND_WINDOW = Duration.ofDays(7);
 
-    /** UNTESTED: nothing has been sent to the current URL yet. FAILING: the latest event sent there failed. */
+    /** UNTESTED: nothing has been sent to the current URL yet. FAILING: the latest attempt there failed. */
     public enum State { NOT_SET, UNTESTED, WORKING, FAILING }
 
     /**
