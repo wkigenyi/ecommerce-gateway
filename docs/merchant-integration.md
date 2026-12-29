@@ -35,12 +35,16 @@ The gateway operator gives you:
 | What | Looks like | Notes |
 |---|---|---|
 | A **TEST API key** | `mk_test_…` | Simulated payments. No real money moves. |
-| A **LIVE API key** | `mk_live_…` | Real payments from real wallets. |
+| A **LIVE API key** | `mk_live_…` | Real payments from real wallets. Available once the operator approves your account for live payments. |
 | Your **webhook signing secret** | `whsec_…` | Used to verify webhooks. Shown only once. |
 | A **merchant portal** login | | View transactions, manage keys and webhooks yourself. |
 
 The base URL is the gateway's address, for example `https://pay.example.com`. All endpoints below are
 relative to it. Requests and responses are JSON (`Content-Type: application/json`).
+
+Your account starts in **test mode**, with a TEST key. We tell you by email and SMS when it is approved for live
+payments, and whenever one of your keys is created or revoked. Those messages show only the start of the key. We never
+send a full key, and never ask you for one.
 
 In the merchant portal you can issue and revoke API keys, set your webhook URL, rotate the signing secret,
 send a test webhook, and look up any payment.
@@ -856,6 +860,7 @@ give one up.
 ## Going live checklist
 
 - [ ] Everything in the [Testing](#testing) checklist passes with a TEST key.
+- [ ] The operator has approved your account for live payments.
 - [ ] Get a LIVE key from the portal and store it as a secret on your server (environment variable or secret
       manager), never in code.
 - [ ] Your production webhook URL uses **HTTPS** and is set in the portal. Send a test webhook to it.

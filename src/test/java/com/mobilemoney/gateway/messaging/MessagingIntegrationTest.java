@@ -206,6 +206,19 @@ class MessagingIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void remindersGoToTheMerchantsOwnContactsWhereNoBillingContactIsSet() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Africa/Kampala"));
+        TestMerchant shop = newMerchant("DIRECT", "TEST");
+        mvc.perform(put("/api/admin/merchants/{id}/billing-contacts", shop.id()).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"finance@shop.example\"}"))
+                .andExpect(status().isOk());
+        String invoice = invoice(shop, today, today.plusDays(7));
+        reminders.run();
+        assertThat(jdbc.queryForList("select recipient from notifications where invoice_id = ?::uuid", String.class,
+                invoice)).containsExactlyInAnyOrder("finance@shop.example", "256772000001");
+    }
+
+    @Test
     void stagesFollowTheDueAndGraceDates() {
         LocalDate due = LocalDate.of(2026, 12, 14);
         LocalDate grace = due.plusDays(7);

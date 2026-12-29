@@ -1,5 +1,6 @@
 package com.mobilemoney.gateway.admin.api;
 
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,12 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mobilemoney.gateway.admin.api.AdminDtos.ApiKeyResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.CreateMerchantRequest;
+import com.mobilemoney.gateway.admin.api.AdminDtos.CreatedMerchantResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.CredentialsRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.CredentialsResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.IssueApiKeyRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.IssuedApiKeyResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantResponse;
-import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantWithSecretResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.UpdateMerchantRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.WebhookSecretResponse;
 import com.mobilemoney.gateway.common.web.PageResponse;
@@ -58,10 +59,12 @@ class AdminMerchantController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    MerchantWithSecretResponse create(@Valid @RequestBody CreateMerchantRequest req) {
+    CreatedMerchantResponse create(@Valid @RequestBody CreateMerchantRequest req) {
         var created = merchants.create(new MerchantService.CreateCommand(
-                req.code(), req.name(), req.accountMode(), req.webhookUrl(), req.maxAmount()));
-        return new MerchantWithSecretResponse(MerchantResponse.of(created.merchant()), created.webhookSecret());
+                req.code(), req.name(), req.contactEmail(), req.contactPhone(), req.accountMode(), req.webhookUrl(),
+                req.maxAmount()));
+        return new CreatedMerchantResponse(MerchantResponse.of(created.merchant()), created.webhookSecret(),
+                IssuedApiKeyResponse.of(created.testKey()));
     }
 
     @GetMapping
@@ -69,9 +72,11 @@ class AdminMerchantController {
                                         @RequestParam(defaultValue = "50") int size,
                                         @RequestParam(required = false) String q,
                                         @RequestParam(required = false) MerchantStatus status,
-                                        @RequestParam(required = false) AccountMode accountMode) {
+                                        @RequestParam(required = false) AccountMode accountMode,
+                                        @RequestParam(required = false) Boolean live,
+                                        @RequestParam(required = false) Boolean contactMissing) {
         var pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 200), Sort.by("createdAt").descending());
-        var filter = new MerchantService.ListFilter(q, status, accountMode);
+        var filter = new MerchantService.ListFilter(q, status, accountMode, live, contactMissing);
         return PageResponse.of(merchants.list(filter, pageable), MerchantResponse::of);
     }
 
@@ -84,7 +89,14 @@ class AdminMerchantController {
     MerchantResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateMerchantRequest req) {
         return MerchantResponse.of(merchants.update(id, new MerchantService.UpdateCommand(
                 req.name(), req.accountMode(), req.webhookUrl(), req.maxAmount(), req.status(),
-                req.rateLimitPerMinute(), req.cardsEnabled(), req.cardMaxAmount())));
+                req.rateLimitPerMinute(), req.cardsEnabled(), req.cardMaxAmount(), req.contactEmail(),
+                req.contactPhone())));
+    }
+
+    /** Approves the merchant for LIVE payments: LIVE keys are refused before this. */
+    @PostMapping("/{id}/go-live")
+    MerchantResponse goLive(@PathVariable UUID id, Principal who) {
+        return MerchantResponse.of(merchants.approveLive(id, who.getName()));
     }
 
     @PostMapping("/{id}/webhook-secret")
@@ -97,8 +109,7 @@ class AdminMerchantController {
     @PostMapping("/{id}/api-keys")
     @ResponseStatus(HttpStatus.CREATED)
     IssuedApiKeyResponse issueKey(@PathVariable UUID id, @Valid @RequestBody IssueApiKeyRequest req) {
-        var issued = apiKeys.issue(id, req.environment());
-        return new IssuedApiKeyResponse(ApiKeyResponse.of(issued.key()), issued.plaintext());
+        return IssuedApiKeyResponse.of(apiKeys.issue(id, req.environment()));
     }
 
     @GetMapping("/{id}/api-keys")

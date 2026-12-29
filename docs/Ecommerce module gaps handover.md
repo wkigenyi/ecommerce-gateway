@@ -221,6 +221,7 @@ The repositories already have a working handover convention. Use it, so each gap
 - No monthly minimum fee (gap 5)
 - Email and SMS through providers chosen in Settings; SMTP and Africa's Talking first (gap 5)
 - Operator onboarding only, no self sign-up (gap 7)
+- New merchants start in test mode with a TEST key; an admin approves LIVE; contact email and phone are required (Dec 29, UI brief 0026)
 
 **Go-live inputs, not blockers**
 

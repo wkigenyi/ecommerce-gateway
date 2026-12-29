@@ -56,6 +56,12 @@ class UiOverviewIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.accounts").isArray())
                 .andExpect(jsonPath("$.balances").doesNotExist())
                 .andExpect(jsonPath("$.deadWebhooks").value(0));
+        // Test payments can be kept apart from live ones.
+        mvc.perform(as(shopUser, get("/api/ui/portal/overview").param("environment", "TEST")))
+                .andExpect(jsonPath("$.totals[?(@.count > 0)].count").value(1));
+        mvc.perform(as(shopUser, get("/api/ui/portal/overview").param("environment", "LIVE")))
+                .andExpect(jsonPath("$.totals.length()").value(5))
+                .andExpect(jsonPath("$.totals[?(@.count > 0)]").isEmpty());
         mvc.perform(as(shopUser, get("/api/ui/admin/overview"))).andExpect(status().isForbidden());
     }
 

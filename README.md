@@ -49,18 +49,25 @@ processes, `./gradlew test -PtestForks=4`
 ## Onboarding a merchant (admin API, HTTP Basic)
 
 ```bash
-# 1. Create merchant -> returns webhookSecret ONCE
+# 1. Create merchant -> returns webhookSecret and its first key, a TEST key (testKey.key), ONCE
 curl -u admin:admin123 -H 'Content-Type: application/json' \
-  -d '{"code":"demo-shop","name":"Demo Shop","accountMode":"AGGREGATOR","webhookUrl":"http://localhost:8081/"}' \
+  -d '{"code":"demo-shop","name":"Demo Shop","contactEmail":"owner@demo.example","contactPhone":"0772123456",
+       "accountMode":"AGGREGATOR","webhookUrl":"http://localhost:8081/"}' \
   http://localhost:8080/api/admin/merchants
 
-# 2. Issue an API key -> returns key ONCE (mk_test_... or mk_live_...)
-curl -u admin:admin123 -H 'Content-Type: application/json' -d '{"environment":"TEST"}' \
-  http://localhost:8080/api/admin/merchants/{merchantId}/api-keys
-
-# 3. Merchant verifies its key
+# 2. Merchant verifies its key
 curl -H 'Authorization: Bearer mk_test_...' http://localhost:8080/api/v1/me
+
+# 3. When it is ready for real payments: approve it, then issue a LIVE key -> returns key ONCE (mk_live_...)
+curl -u admin:admin123 -X POST http://localhost:8080/api/admin/merchants/{merchantId}/go-live
+curl -u admin:admin123 -H 'Content-Type: application/json' -d '{"environment":"LIVE"}' \
+  http://localhost:8080/api/admin/merchants/{merchantId}/api-keys
 ```
+
+A new merchant is in **test mode**: LIVE keys are refused (`422 LIVE_NOT_APPROVED`) until an admin approves it. The
+merchant is told by email and SMS when its account opens, when it is approved, and whenever a key is created or
+revoked. Each message says TEST or LIVE and holds only the key's prefix, never the key. Without a provider under
+Settings the messages are kept as `SKIPPED`.
 
 DIRECT-mode merchants register their own provider credentials (stored AES-GCM encrypted, never returned):
 

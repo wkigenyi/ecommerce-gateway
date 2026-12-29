@@ -45,7 +45,7 @@ class UiMerchantsIntegrationTest extends IntegrationTest {
         String code = uniqueCode("ui");
         String created = mvc.perform(as(adminId, post("/api/ui/admin/merchants")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"%s\",\"name\":\"UI Shop\",\"accountMode\":\"DIRECT\"}".formatted(code))))
+                        .content("{\"code\":\"%s\",\"name\":\"UI Shop\",\"accountMode\":\"DIRECT\",\"contactEmail\":\"a@shop.example\",\"contactPhone\":\"0772000001\"}".formatted(code))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.merchant.code").value(code))
                 .andExpect(jsonPath("$.webhookSecret").isNotEmpty())
@@ -62,6 +62,12 @@ class UiMerchantsIntegrationTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUSPENDED"))
                 .andExpect(jsonPath("$.rateLimitPerMinute").value(120));
+
+        mvc.perform(as(adminId, post("/api/ui/admin/merchants/{id}/go-live", id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.live").value(true));
+        mvc.perform(as(merchantUserId, post("/api/ui/admin/merchants/{id}/go-live", id)))
+                .andExpect(status().isForbidden());
 
         String issued = mvc.perform(as(adminId, post("/api/ui/admin/merchants/{id}/api-keys", id)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"environment\":\"TEST\"}")))

@@ -55,6 +55,21 @@ public class Merchant {
     @Column(name = "card_max_amount")
     private Long cardMaxAmount;
 
+    /** Where the merchant's notices go. Null only on merchants made before contacts were required. */
+    @Column(name = "contact_email")
+    private String contactEmail;
+
+    /** As 256XXXXXXXXX. */
+    @Column(name = "contact_phone")
+    private String contactPhone;
+
+    /** When an admin approved the merchant for LIVE; null while it is in test mode and LIVE keys are refused. */
+    @Column(name = "live_approved_at")
+    private Instant liveApprovedAt;
+
+    @Column(name = "live_approved_by")
+    private String liveApprovedBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -80,6 +95,15 @@ public class Merchant {
         return status == MerchantStatus.ACTIVE;
     }
 
+    public boolean isLive() {
+        return liveApprovedAt != null;
+    }
+
+    public void approveLive(String by, Instant now) {
+        this.liveApprovedAt = now;
+        this.liveApprovedBy = by;
+    }
+
     public void touch(Instant now) { this.updatedAt = now; }
 
     public UUID getId() { return id; }
@@ -102,6 +126,12 @@ public class Merchant {
     public void setCardsEnabled(boolean cardsEnabled) { this.cardsEnabled = cardsEnabled; }
     public Long getCardMaxAmount() { return cardMaxAmount; }
     public void setCardMaxAmount(Long cardMaxAmount) { this.cardMaxAmount = cardMaxAmount; }
+    public String getContactEmail() { return contactEmail; }
+    public void setContactEmail(String contactEmail) { this.contactEmail = contactEmail; }
+    public String getContactPhone() { return contactPhone; }
+    public void setContactPhone(String contactPhone) { this.contactPhone = contactPhone; }
+    public Instant getLiveApprovedAt() { return liveApprovedAt; }
+    public String getLiveApprovedBy() { return liveApprovedBy; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public long getVersion() { return version; }

@@ -16,6 +16,8 @@ public enum ErrorCode {
     IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT),
     DUPLICATE_REFERENCE(HttpStatus.CONFLICT),
     MERCHANT_SUSPENDED(HttpStatus.FORBIDDEN),
+    /** A LIVE key was asked for while the merchant is still in test mode. */
+    LIVE_NOT_APPROVED(HttpStatus.UNPROCESSABLE_CONTENT),
     BILLING_BLOCKED(HttpStatus.PAYMENT_REQUIRED),
     CHECKOUT_PAYMENT_PENDING(HttpStatus.CONFLICT),
     CHECKOUT_ALREADY_PAID(HttpStatus.CONFLICT),

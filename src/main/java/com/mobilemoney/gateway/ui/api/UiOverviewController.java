@@ -14,11 +14,13 @@ import java.util.stream.Collectors;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mobilemoney.gateway.accounting.MerchantBalances;
 import com.mobilemoney.gateway.accounting.MerchantBalances.AccountBalance;
 import com.mobilemoney.gateway.merchant.AccountMode;
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.payment.PaymentStatus;
@@ -32,7 +34,7 @@ import com.mobilemoney.gateway.webhook.WebhookDelivery;
 /**
  * The numbers behind the two overview pages: admins see today so far (reporting time zone) across
  * all merchants; merchant users see their own last 7 days. The latest transactions come from the payments
- * endpoints.
+ * endpoints. {@code environment} limits the payment totals to TEST or LIVE; without it they are combined.
  */
 @RestController
 @RequestMapping("/api/ui")
@@ -59,9 +61,9 @@ class UiOverviewController {
     }
 
     @GetMapping("/admin/overview")
-    AdminOverview admin() {
+    AdminOverview admin(@RequestParam(required = false) ApiEnvironment environment) {
         Instant since = LocalDate.now(clock.withZone(fmt.zone())).atStartOfDay(fmt.zone()).toInstant();
-        return new AdminOverview(fmt.zone().getId(), since, totals(queries.statusTotals(null, since)),
+        return new AdminOverview(fmt.zone().getId(), since, totals(queries.statusTotals(null, environment, since)),
                 queries.merchantCount(),
                 queries.webhookCount(null, WebhookDelivery.Status.PENDING),
                 queries.webhookCount(null, WebhookDelivery.Status.DEAD),
@@ -69,11 +71,12 @@ class UiOverviewController {
     }
 
     @GetMapping("/portal/overview")
-    PortalOverview portal(@AuthenticationPrincipal AppUserDetails user) {
+    PortalOverview portal(@AuthenticationPrincipal AppUserDetails user,
+                          @RequestParam(required = false) ApiEnvironment environment) {
         Merchant m = merchants.get(user.merchantId());
         Instant since = clock.instant().minus(PORTAL_WINDOW);
         return new PortalOverview(m.getName(), m.getAccountMode(), since,
-                totals(queries.statusTotals(m.getId(), since)),
+                totals(queries.statusTotals(m.getId(), environment, since)),
                 balances.forMerchant(m.getId()).stream().map(AccountBalance::withoutInternals).toList(),
                 queries.webhookCount(m.getId(), WebhookDelivery.Status.DEAD));
     }

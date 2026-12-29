@@ -149,15 +149,17 @@ public class UiQueries {
                 .list();
     }
 
-    public List<StatusTotal> statusTotals(UUID merchantId, Instant since) {
+    public List<StatusTotal> statusTotals(UUID merchantId, ApiEnvironment environment, Instant since) {
         return jdbc.sql("""
                         select status, count(*) as n, coalesce(sum(amount), 0) as amount
                         from payments
                         where created_at >= :since and (cast(:merchantId as uuid) is null or merchant_id = :merchantId)
+                          and (cast(:environment as varchar) is null or environment = :environment)
                         group by status
                         """)
                 .param("since", Timestamp.from(since))
                 .param("merchantId", merchantId)
+                .param("environment", environment == null ? null : environment.name())
                 .query((rs, i) -> new StatusTotal(PaymentStatus.valueOf(rs.getString("status")), rs.getLong("n"),
                         rs.getLong("amount")))
                 .list();

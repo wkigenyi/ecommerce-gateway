@@ -30,6 +30,17 @@ class UiPortalApiKeysIntegrationTest extends IntegrationTest {
         TestMerchant shop = newMerchant("AGGREGATOR", "TEST"); // comes with one TEST key
         String user = newUser(UserRole.MERCHANT, UUID.fromString(shop.id()));
 
+        // In test mode the merchant cannot give itself a LIVE key.
+        mvc.perform(as(user, get("/api/ui/portal/merchant"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.live").value(false))
+                .andExpect(jsonPath("$.contactEmail").value("owner@shop.example"));
+        mvc.perform(as(user, post("/api/ui/portal/api-keys")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"environment\":\"LIVE\"}")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("LIVE_NOT_APPROVED"));
+        mvc.perform(post("/api/admin/merchants/{id}/go-live", shop.id()).with(admin())).andExpect(status().isOk());
+        mvc.perform(as(user, get("/api/ui/portal/merchant"))).andExpect(jsonPath("$.live").value(true));
+
         String issued = mvc.perform(as(user, post("/api/ui/portal/api-keys")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"environment\":\"LIVE\"}")))
                 .andExpect(status().isCreated())

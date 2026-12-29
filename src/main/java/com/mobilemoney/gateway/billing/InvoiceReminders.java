@@ -15,14 +15,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.mobilemoney.gateway.common.error.ApiException;
-import com.mobilemoney.gateway.common.msisdn.Msisdn;
+import com.mobilemoney.gateway.common.contact.ContactDetails;
 import com.mobilemoney.gateway.messaging.MessagingChannel;
 import com.mobilemoney.gateway.messaging.MessagingProperties;
 import com.mobilemoney.gateway.messaging.Notifications;
 
 /**
- * Reminds DIRECT merchants of unpaid invoices, by email and SMS to their billing contacts, at each stage once:
+ * Reminds DIRECT merchants of unpaid invoices, by email and SMS to their billing contacts (where one is not set,
+ * the merchant's own contact details), at each stage once:
  *
  * <ul>
  *   <li>{@code BEFORE_DUE}: {@code gateway.messaging.reminders.days-before} days before the due date (default 3);</li>
@@ -72,7 +72,8 @@ public class InvoiceReminders {
         LocalDate today = invoices.today();
         List<Unpaid> unpaid = jdbc.sql("""
                         select i.id, i.number, i.merchant_id, m.name, i.currency, i.total - i.amount_paid as due,
-                               i.due_on, i.grace_until, b.contact_email, b.contact_phone
+                               i.due_on, i.grace_until, coalesce(b.contact_email, m.contact_email) as contact_email,
+                               coalesce(b.contact_phone, m.contact_phone) as contact_phone
                         from invoices i
                         join merchants m on m.id = i.merchant_id
                         left join merchant_billing b on b.merchant_id = i.merchant_id
@@ -179,21 +180,11 @@ public class InvoiceReminders {
                 .optional().orElse(new Contacts(null, null));
     }
 
-    /** Blank clears one. The phone is a Ugandan mobile number, stored as 256XXXXXXXXX. */
+    /** Blank clears one, so reminders go to the merchant's own contact details. The phone is a Ugandan mobile number, stored as 256XXXXXXXXX. */
     @Transactional
     public Contacts setContacts(UUID merchantId, String email, String phone) {
-        String e = email == null || email.isBlank() ? null : email.trim();
-        if (e != null && (e.length() > 254 || !e.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+"))) {
-            throw ApiException.invalidField("email", "must be an email address");
-        }
-        String p = null;
-        if (phone != null && !phone.isBlank()) {
-            try {
-                p = Msisdn.parse(phone).value();
-            } catch (ApiException ex) {
-                throw ApiException.invalidField("phone", "must be a mobile number");
-            }
-        }
+        String e = ContactDetails.email("email", email);
+        String p = ContactDetails.phone("phone", phone);
         jdbc.sql("""
                         insert into merchant_billing (merchant_id, contact_email, contact_phone, updated_at)
                         values (:m, :e, :p, now())
