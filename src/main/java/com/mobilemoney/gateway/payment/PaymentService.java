@@ -243,15 +243,15 @@ public class PaymentService {
             throw new ApiException(ErrorCode.UNSUPPORTED_CURRENCY,
                     "Only " + props.payments().currency() + " is supported");
         }
-        long min = settings.paymentMinAmount();
-        long max = settings.paymentMaxAmount();
-        if (merchant.getMaxAmount() != null) {
-            max = Math.min(max, merchant.getMaxAmount());
-        }
-        if (amount < min || amount > max) {
+        AmountLimits limits = limits(merchant);
+        if (!limits.allows(amount)) {
             throw new ApiException(ErrorCode.AMOUNT_LIMIT_EXCEEDED,
-                    "Amount must be between " + min + " and " + max + " " + currency);
+                    "Amount must be between " + limits.min() + " and " + limits.max() + " " + currency);
         }
+    }
+
+    public AmountLimits limits(Merchant merchant) {
+        return AmountLimits.of(settings.paymentMinAmount(), settings.paymentMaxAmount(), merchant.getMaxAmount());
     }
 
     public static String validateIdempotencyKey(String key) {

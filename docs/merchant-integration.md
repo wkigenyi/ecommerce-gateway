@@ -73,6 +73,36 @@ curl https://pay.example.com/api/v1/me -H "Authorization: Bearer $API_KEY"
 The key decides the environment: payments made with a TEST key are TEST payments, and you only see them
 through TEST keys. LIVE works the same way.
 
+### What your account can do
+
+Ask this when you connect, and again every few minutes: limits and ways to pay can change. Then you need not write
+currencies or limits into your own code, and never send a payment that would be refused.
+
+```bash
+curl https://pay.example.com/api/v1/capabilities -H "Authorization: Bearer $API_KEY"
+```
+
+```json
+{"merchantCode": "acme-shop", "environment": "TEST", "currencies": ["UGX"],
+ "paymentMethods": [
+   {"method": "MOBILE_MONEY", "available": true,
+    "limits": [{"currency": "UGX", "minAmount": 500, "maxAmount": 5000000}],
+    "networks": [{"network": "MTN", "available": true}, {"network": "AIRTEL", "available": true}]},
+   {"method": "CARD", "available": false, "unavailableCode": "PAYMENT_METHOD_NOT_ENABLED",
+    "unavailableReason": "Card payments are not enabled for this account",
+    "limits": [{"currency": "UGX", "minAmount": 500, "maxAmount": 5000000}]}],
+ "webhook": {"url": "https://shop.example/webhooks/momo", "state": "WORKING",
+             "lastDeliveredAt": "2026-12-29T09:15:02Z"}}
+```
+
+- Amounts are whole units of the currency, both ends included. A currency that is not listed is refused with
+  `UNSUPPORTED_CURRENCY`.
+- `unavailableCode` is the error a payment would get now. With a LIVE key it can be `BILLING_BLOCKED`.
+- `CARD` is only for [checkout sessions](#checkout-sessions).
+- `webhook.state`: `NOT_SET`, `UNTESTED` (nothing sent to this URL yet), `WORKING` or `FAILING` (the last attempt
+  failed; see `lastError`). `problem` says why LIVE events cannot go to the URL.
+- Ignore fields and methods you do not know: more may be added.
+
 ## Request a payment
 
 `POST /api/v1/payments`
@@ -644,6 +674,19 @@ X-Signature: t=1795260854,v1=5f2c8a…e9
 - With no URL at all, events are kept but not sent. After you set one, you can send them from the portal.
 - Your URL must be a **public** address, and use **https** for LIVE payments. Others are refused.
 - Redirects are not followed. Use the final URL.
+
+### Check one webhook
+
+`GET /api/v1/webhooks/{id}` tells how a webhook went, by its `X-Webhook-Id` or the `webhookId` that
+`POST /api/v1/webhooks/test` returns. So a test can be followed to the end:
+
+```json
+{"webhookId": "01a1fdd0-…", "event": "webhook.test", "status": "PENDING", "attempts": 1, "lastResponseCode": 400,
+ "lastError": "HTTP 400", "createdAt": "2026-12-29T09:15:02Z"}
+```
+
+`status` is `PENDING` (with `attempts` above 0, the last attempt failed and will be repeated), `DELIVERED`, `DEAD`
+(given up) or `SKIPPED` (no URL). You only see webhooks of your key's environment.
 
 ### Verify every webhook
 
