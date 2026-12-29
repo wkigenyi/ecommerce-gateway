@@ -29,6 +29,7 @@ import com.mobilemoney.gateway.ui.query.UiQueries.WebhookFilter;
 import com.mobilemoney.gateway.ui.query.UiQueries.WebhookRow;
 import com.mobilemoney.gateway.ui.query.Fmt;
 import com.mobilemoney.gateway.ui.query.PageView;
+import com.mobilemoney.gateway.webhook.MerchantWebhooks;
 import com.mobilemoney.gateway.webhook.WebhookDelivery;
 import com.mobilemoney.gateway.webhook.WebhookDispatcher;
 import com.mobilemoney.gateway.webhook.WebhookEnqueued;
@@ -49,11 +50,14 @@ class UiWebhooksController {
     private final WebhookDispatcher dispatcher;
     private final WebhookEnqueuer enqueuer;
     private final MerchantService merchants;
+    private final MerchantWebhooks merchantWebhooks;
     private final Fmt fmt;
     private final Clock clock;
 
     UiWebhooksController(UiQueries queries, WebhookOutbox outbox, WebhookDispatcher dispatcher,
-                         WebhookEnqueuer enqueuer, MerchantService merchants, Fmt fmt, Clock clock) {
+                         WebhookEnqueuer enqueuer, MerchantService merchants, MerchantWebhooks merchantWebhooks,
+                         Fmt fmt, Clock clock) {
+        this.merchantWebhooks = merchantWebhooks;
         this.queries = queries;
         this.outbox = outbox;
         this.dispatcher = dispatcher;
@@ -136,6 +140,18 @@ class UiWebhooksController {
         return new RotatedSecret(merchants.rotateWebhookSecret(user.merchantId()).webhookSecret());
     }
 
+    /** Whether the webhooks work, and how many payment events of the last 7 days were missed. */
+    @GetMapping("/portal/webhook-settings/check")
+    MerchantWebhooks.Check check(@AuthenticationPrincipal AppUserDetails user) {
+        return merchantWebhooks.check(user.merchantId());
+    }
+
+    /** Queues those missed events again (400 when there is no URL). */
+    @PostMapping("/portal/webhook-settings/resend-missed")
+    Resent resendMissed(@AuthenticationPrincipal AppUserDetails user) {
+        return new Resent(merchantWebhooks.resendMissed(user.merchantId()));
+    }
+
     // --- helpers ---
 
     private PageResponse<DeliveryRow> list(WebhookFilter filter, int page, int size) {
@@ -164,6 +180,7 @@ class UiWebhooksController {
     }
 
     private DeliveryRow replay(WebhookDelivery d) {
+        dispatcher.requireTarget(d.id());
         outbox.replay(d.id(), clock.instant());
         dispatcher.onEnqueued(new WebhookEnqueued(d.id()));
         WebhookDelivery updated = outbox.find(d.id()).orElseThrow();
@@ -187,6 +204,8 @@ class UiWebhooksController {
     record WebhookSettings(String webhookUrl) {}
 
     record UpdateSettings(@Size(max = 1024) String webhookUrl) {}
+
+    record Resent(int queued) {}
 
     record RotatedSecret(String webhookSecret) {}
 }

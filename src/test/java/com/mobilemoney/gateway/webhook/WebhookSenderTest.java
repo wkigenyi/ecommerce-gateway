@@ -1,6 +1,7 @@
 package com.mobilemoney.gateway.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import com.mobilemoney.gateway.common.config.GatewayProperties;
+import com.mobilemoney.gateway.merchant.WebhookTargets;
 
 /**
  * A webhook to a plain http:// URL arrives whole over HTTP/1.1. The JDK client's default, HTTP/2, would send
@@ -36,15 +38,13 @@ class WebhookSenderTest {
             CompletableFuture<Received> received = CompletableFuture.supplyAsync(() -> accept(server));
             var props = new GatewayProperties(null, null, null, null,
                     new GatewayProperties.Webhooks(Duration.ofSeconds(2), Duration.ofSeconds(5), List.of(),
-                            Duration.ofMinutes(1), Duration.ofSeconds(5), 10),
+                            Duration.ofMinutes(1), Duration.ofSeconds(5), 10, true),
                     null, null, null, null, null, null, null, null, null, null);
-            WebhookSender sender = new WebhookSender(props, Clock.systemUTC());
+            WebhookSender sender = new WebhookSender(props, new WebhookTargets(props), Clock.systemUTC());
             String payload = "{\"type\":\"payment.succeeded\"}";
 
-            WebhookSender.Result result = sender.send(new WebhookDelivery(UUID.randomUUID(), UUID.randomUUID(),
-                    UUID.randomUUID(), "payment.succeeded", "http://localhost:" + server.getLocalPort() + "/hook",
-                    payload, WebhookDelivery.Status.PENDING, 0, Instant.now(), null, null, Instant.now(), null),
-                    "secret");
+            WebhookSender.Result result = sender.send(delivery("http://localhost:" + server.getLocalPort() + "/hook",
+                    payload), "secret");
 
             Received r = received.get(5, TimeUnit.SECONDS);
             assertThat(result.delivered()).isTrue();
@@ -53,6 +53,63 @@ class WebhookSenderTest {
                     .noneMatch(h -> h.toLowerCase(Locale.ROOT).startsWith("http2-settings:"));
             assertThat(r.body()).isEqualTo(payload);
         }
+    }
+
+    /** However the address is written, nothing connects to it. */
+    @Test
+    void anInternalAddressIsNeverConnectedTo() throws Exception {
+        var props = props(false);
+        WebhookSender sender = new WebhookSender(props, new WebhookTargets(props), Clock.systemUTC());
+        try (ServerSocket server = new ServerSocket(0)) {
+            server.setSoTimeout(300);
+            for (String host : List.of("localhost", "127.0.0.1", "[::1]", "2130706433", "[::ffff:127.0.0.1]")) {
+                WebhookSender.Result result = sender.send(
+                        delivery("http://" + host + ":" + server.getLocalPort() + "/hook", "{}"), "secret");
+                assertThat(result.delivered()).as(host).isFalse();
+                assertThat(result.error()).as(host).contains("must be a public address");
+            }
+            assertThatThrownBy(server::accept).isInstanceOf(java.net.SocketTimeoutException.class);
+        }
+    }
+
+    /** An endless, slow error reply is cut off, and only its start is kept. */
+    @Test
+    void aTricklingReplyEndsAtTheTimeLimit() throws Exception {
+        var props = props(true);
+        WebhookSender sender = new WebhookSender(props, new WebhookTargets(props), Clock.systemUTC());
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread.ofVirtual().start(() -> {
+                try (Socket s = server.accept()) {
+                    OutputStream out = s.getOutputStream();
+                    out.write("HTTP/1.1 500 Oops\r\nContent-Type: text/plain\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    while (true) {
+                        out.write('x');
+                        out.flush();
+                        Thread.sleep(50);
+                    }
+                } catch (Exception e) {
+                    // the sender hung up
+                }
+            });
+            long started = System.nanoTime();
+            WebhookSender.Result result = sender.send(
+                    delivery("http://localhost:" + server.getLocalPort() + "/hook", "{}"), "secret");
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
+            assertThat(result.delivered()).isFalse();
+            assertThat(result.error()).startsWith("Timed out");
+        }
+    }
+
+    private static GatewayProperties props(boolean allowLocal) {
+        return new GatewayProperties(null, null, null, null,
+                new GatewayProperties.Webhooks(Duration.ofSeconds(1), Duration.ofSeconds(1), List.of(),
+                        Duration.ofMinutes(1), Duration.ofSeconds(5), 10, allowLocal),
+                null, null, null, null, null, null, null, null, null, null);
+    }
+
+    private static WebhookDelivery delivery(String url, String payload) {
+        return new WebhookDelivery(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "payment.succeeded", url,
+                payload, WebhookDelivery.Status.PENDING, 0, Instant.now(), null, null, Instant.now(), null);
     }
 
     private static Received accept(ServerSocket server) {

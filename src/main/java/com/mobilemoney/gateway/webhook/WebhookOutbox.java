@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.webhook.WebhookDelivery.Status;
 
 /**
@@ -28,20 +29,24 @@ public class WebhookOutbox {
         this.jdbc = jdbc;
     }
 
-    /** {@code id} is chosen by the caller because it is also embedded in the signed payload. */
+    /**
+     * {@code id} is chosen by the caller because it is also embedded in the signed payload. Without a
+     * {@code targetUrl} the row is SKIPPED: kept, and not sent until it is replayed.
+     */
     public UUID insertWithId(UUID id, UUID merchantId, UUID paymentId, String eventType, String targetUrl,
                              String payload, Instant now) {
         jdbc.sql("""
                         insert into webhook_outbox (id, merchant_id, payment_id, event_type, target_url, payload,
                                                     status, attempts, next_attempt_at, created_at)
                         values (:id, :merchantId, :paymentId, :eventType, :targetUrl, :payload,
-                                'PENDING', 0, :now, :now)
+                                :status, 0, :now, :now)
                         """)
                 .param("id", id)
                 .param("merchantId", merchantId)
                 .param("paymentId", paymentId)
                 .param("eventType", eventType)
                 .param("targetUrl", targetUrl)
+                .param("status", targetUrl == null ? Status.SKIPPED.name() : Status.PENDING.name())
                 .param("payload", payload)
                 .param("now", Timestamp.from(now))
                 .update();
@@ -76,6 +81,72 @@ public class WebhookOutbox {
                 .param("now", Timestamp.from(now))
                 .param("leaseUntil", Timestamp.from(leaseUntil))
                 .update() == 1;
+    }
+
+    /** Where a delivery goes now, and the environment of its event. {@code url} is null when there is none. */
+    public record Target(String url, ApiEnvironment environment) {}
+
+    /** The payment's own callback URL, else the merchant's current one: a corrected URL also gets older events. */
+    public Target target(UUID id) {
+        return jdbc.sql("""
+                        select coalesce(p.callback_url, m.webhook_url) as url,
+                               cast(w.payload as json) ->> 'environment' as environment
+                        from webhook_outbox w
+                        join merchants m on m.id = w.merchant_id
+                        left join payments p on p.id = w.payment_id
+                        where w.id = :id
+                        """)
+                .param("id", id)
+                .query((rs, n) -> new Target(rs.getString("url"), ApiEnvironment.valueOf(rs.getString("environment"))))
+                .single();
+    }
+
+    /** Records where this attempt goes. */
+    public void setTarget(UUID id, String url) {
+        jdbc.sql("update webhook_outbox set target_url = :url where id = :id").param("url", url).param("id", id).update();
+    }
+
+    /** There is no URL any more. */
+    public void markSkipped(UUID id) {
+        jdbc.sql("update webhook_outbox set status = 'SKIPPED', target_url = null, last_error = null where id = :id")
+                .param("id", id).update();
+    }
+
+    private static final String MISSED = """
+             where merchant_id = :merchantId and payment_id is not null and status in ('DEAD', 'SKIPPED')
+               and created_at >= :since
+            """;
+
+    public long countMissed(UUID merchantId, Instant since) {
+        return jdbc.sql("select count(*) from webhook_outbox" + MISSED)
+                .param("merchantId", merchantId).param("since", Timestamp.from(since)).query(Long.class).single();
+    }
+
+    /** Queues a merchant's DEAD and SKIPPED payment events again, with a fresh retry schedule. */
+    public int requeueMissed(UUID merchantId, Instant since, Instant now) {
+        return jdbc.sql("update webhook_outbox set status = 'PENDING', attempts = 0, next_attempt_at = :now" + MISSED)
+                .param("merchantId", merchantId).param("since", Timestamp.from(since))
+                .param("now", Timestamp.from(now)).update();
+    }
+
+    /** The newest event with an attempt to this URL. */
+    public Optional<WebhookDelivery> latestAttempted(UUID merchantId, String url) {
+        return jdbc.sql("""
+                        select * from webhook_outbox
+                        where merchant_id = :merchantId and target_url = :url and attempts > 0
+                        order by created_at desc limit 1
+                        """)
+                .param("merchantId", merchantId).param("url", url).query(WebhookOutbox::map).optional();
+    }
+
+    public Optional<Instant> lastDelivered(UUID merchantId, String url) {
+        return jdbc.sql("""
+                        select delivered_at from webhook_outbox
+                        where merchant_id = :merchantId and target_url = :url and status = 'DELIVERED'
+                        order by delivered_at desc limit 1
+                        """)
+                .param("merchantId", merchantId).param("url", url)
+                .query((rs, n) -> instant(rs, "delivered_at")).optional();
     }
 
     public void markDelivered(UUID id, int responseCode, Instant now) {

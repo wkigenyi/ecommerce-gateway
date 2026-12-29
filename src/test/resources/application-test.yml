@@ -19,6 +19,7 @@ gateway:
     read-timeout: 2s
     retry-schedule: 100ms,100ms
     lease: 5s
+    allow-local-urls: true
   security:
     metrics-scrape-token: test-scrape-token
     ui-client-token: test-ui-token

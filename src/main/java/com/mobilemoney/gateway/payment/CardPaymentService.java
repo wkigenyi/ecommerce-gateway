@@ -23,7 +23,7 @@ import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
-import com.mobilemoney.gateway.merchant.WebhookUrls;
+import com.mobilemoney.gateway.merchant.WebhookTargets;
 import com.mobilemoney.gateway.provider.ProviderException;
 import com.mobilemoney.gateway.provider.card.HostedPayment;
 import com.mobilemoney.gateway.provider.card.HostedPaymentRequest;
@@ -68,10 +68,14 @@ public class CardPaymentService {
     private final GatewayMetrics metrics;
     private final PlatformSettings settings;
 
+    private final WebhookTargets webhookTargets;
+
     public CardPaymentService(PaymentRepository payments, MerchantService merchants, CardProcessorSelector selector,
                               PaymentStatusService status, PaymentEventRecorder events, TransactionTemplate tx,
                               GatewayProperties props, Clock clock, GatewayMetrics metrics,
-                              PlatformSettings settings) {
+                              PlatformSettings settings,
+                              WebhookTargets webhookTargets) {
+        this.webhookTargets = webhookTargets;
         this.settings = settings;
         this.payments = payments;
         this.merchants = merchants;
@@ -151,7 +155,8 @@ public class CardPaymentService {
         if (payments.findByMerchantIdAndMerchantReference(merchant.getId(), reference).isPresent()) {
             throw PaymentService.duplicateReference(reference);
         }
-        String callbackUrl = WebhookUrls.normalize(cmd.callbackUrl());
+        String callbackUrl = webhookTargets.normalize("callbackUrl", cmd.callbackUrl(),
+                principal.environment() == ApiEnvironment.LIVE);
         String description = cmd.description() == null ? null : cmd.description().trim();
         String requestHash = Hashing.sha256Hex(String.join("|", PaymentMethod.CARD.name(),
                 String.valueOf(cmd.amount()), currency, reference, Objects.toString(description, ""),

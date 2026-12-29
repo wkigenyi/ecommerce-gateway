@@ -68,11 +68,10 @@ public class WebhookEnqueuer {
         Merchant m = merchants.findById(p.getMerchantId()).orElseThrow();
         Optional<String> target = Optional.ofNullable(p.getCallbackUrl()).or(() -> Optional.ofNullable(m.getWebhookUrl()));
         if (target.isEmpty()) {
-            log.info("No webhook URL for merchant {}; skipping {} for payment {}", m.getCode(), event.status(),
-                    p.getId());
-            return;
+            log.info("No webhook URL for merchant {}; keeping {} for payment {} as SKIPPED", m.getCode(),
+                    event.status(), p.getId());
         }
-        enqueue(m.getId(), p.getId(), eventType(event.status()), target.get(), p.getEnvironment(),
+        enqueue(m.getId(), p.getId(), eventType(event.status()), target.orElse(null), p.getEnvironment(),
                 PaymentResponse.of(p));
     }
 
@@ -99,7 +98,9 @@ public class WebhookEnqueuer {
         body.put("data", data);
         UUID stored = outbox.insertWithId(id, merchantId, paymentId, type, targetUrl, json.writeValueAsString(body),
                 now);
-        publisher.publishEvent(new WebhookEnqueued(stored));
+        if (targetUrl != null) {
+            publisher.publishEvent(new WebhookEnqueued(stored));
+        }
         return stored;
     }
 

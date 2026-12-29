@@ -26,6 +26,7 @@ import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
+import com.mobilemoney.gateway.merchant.WebhookTargets;
 import com.mobilemoney.gateway.merchant.WebhookUrls;
 import com.mobilemoney.gateway.payment.CardPaymentService;
 import com.mobilemoney.gateway.payment.Payment;
@@ -93,10 +94,14 @@ public class CheckoutService {
     /** Session expiry, attempts and the card status check: admins may change them while the gateway runs. */
     private final PlatformSettings settings;
 
+    private final WebhookTargets webhookTargets;
+
     public CheckoutService(CheckoutSessionRepository sessions, PaymentRepository payments,
                            PaymentService paymentService, CardPaymentService cardPayments,
                            PaymentStatusService paymentStatus, MerchantService merchants, MerchantBilling billing,
-                           TransactionTemplate tx, GatewayProperties props, Clock clock, PlatformSettings settings) {
+                           TransactionTemplate tx, GatewayProperties props, Clock clock, PlatformSettings settings,
+                           WebhookTargets webhookTargets) {
+        this.webhookTargets = webhookTargets;
         this.settings = settings;
         this.sessions = sessions;
         this.payments = payments;
@@ -121,7 +126,8 @@ public class CheckoutService {
         String currency = cmd.currency() == null ? props.payments().currency() : cmd.currency().trim().toUpperCase();
         String reference = cmd.merchantReference().trim();
         String description = cmd.description() == null ? null : cmd.description().trim();
-        String callbackUrl = WebhookUrls.normalize(cmd.callbackUrl());
+        String callbackUrl = webhookTargets.normalize("callbackUrl", cmd.callbackUrl(),
+                principal.environment() == ApiEnvironment.LIVE);
         String returnUrl = normalizeReturnUrl(cmd.returnUrl());
         Duration expiry = cmd.expiresInSeconds() == null ? settings.checkoutDefaultExpiry()
                 : Duration.ofSeconds(cmd.expiresInSeconds());

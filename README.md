@@ -215,8 +215,12 @@ Respond with any `2xx` within 10 seconds. Anything else (or a timeout) is retrie
 and 12h; after that the delivery is `DEAD`.
 
 - Send yourself a test event: `POST /api/v1/webhooks/test` (merchant API key).
-- Admin: `GET /api/admin/webhooks?status=DEAD|PENDING|DELIVERED&merchantId=&paymentId=`,
+- Admin: `GET /api/admin/webhooks?status=DEAD|PENDING|DELIVERED|SKIPPED&merchantId=&paymentId=`,
   `GET /api/admin/webhooks/{id}`, `POST /api/admin/webhooks/{id}/replay`.
+- Per merchant: `GET /api/admin/merchants/{id}/webhooks/check` (does its URL work, and how many events of the last 7
+  days were missed), `POST .../webhooks/test`, `POST .../webhooks/resend-missed`.
+- Merchants choose the address, so internal ones are refused, checked again at each connection, and LIVE events need
+  https. `WEBHOOK_ALLOW_LOCAL_URLS=true` lifts both; it is on in the `dev` profile only.
 
 ## MTN MoMo
 

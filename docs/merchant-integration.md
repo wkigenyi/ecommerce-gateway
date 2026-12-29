@@ -637,8 +637,12 @@ X-Signature: t=1795260854,v1=5f2c8a…e9
 
 - Reply with any **2xx within 10 seconds**. Do slow work, such as sending emails, after replying.
 - Anything else (non-2xx, timeout, connection error) is **retried** after 1 minute, 5 minutes, 30 minutes,
-  2 hours, 6 hours and 12 hours. After that the delivery is marked failed. Once your endpoint is fixed, you can
-  replay it from the portal.
+  2 hours, 6 hours and 12 hours. After that the delivery is marked failed, and we tell you by email and SMS (at most
+  once a day). Once your endpoint is fixed, you can replay it from the portal.
+- Retries and replays go to the webhook URL you have set **now**, or to the payment's own `callbackUrl` if it had one.
+  So if the URL was wrong, correct it first.
+- With no URL at all, events are kept but not sent. After you set one, you can send them from the portal.
+- Your URL must be a **public** address, and use **https** for LIVE payments. Others are refused.
 - Redirects are not followed. Use the final URL.
 
 ### Verify every webhook

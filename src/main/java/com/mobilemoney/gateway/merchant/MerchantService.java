@@ -32,15 +32,18 @@ public class MerchantService {
     private final SecretCipher cipher;
     private final ApiKeyService apiKeys;
     private final MerchantNotices notices;
+    private final WebhookTargets webhookTargets;
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
     public MerchantService(MerchantRepository merchants, SecretCipher cipher, ApiKeyService apiKeys,
-                           MerchantNotices notices, Clock clock, ApplicationEventPublisher events) {
+                           MerchantNotices notices, WebhookTargets webhookTargets, Clock clock,
+                           ApplicationEventPublisher events) {
         this.merchants = merchants;
         this.cipher = cipher;
         this.apiKeys = apiKeys;
         this.notices = notices;
+        this.webhookTargets = webhookTargets;
         this.clock = clock;
         this.events = events;
     }
@@ -95,7 +98,7 @@ public class MerchantService {
         Instant now = clock.instant();
         Merchant m = new Merchant(code, cmd.name().trim(),
                 cmd.accountMode() == null ? AccountMode.AGGREGATOR : cmd.accountMode(), now);
-        m.setWebhookUrl(WebhookUrls.normalize(cmd.webhookUrl()));
+        m.setWebhookUrl(webhookTargets.normalize("webhookUrl", cmd.webhookUrl(), false));
         m.setMaxAmount(cmd.maxAmount());
         m.setContactEmail(email);
         m.setContactPhone(phone);
@@ -139,8 +142,10 @@ public class MerchantService {
             events.publishEvent(new MerchantModeAssigned(m.getId(), m.getAccountMode()));
         }
         if (cmd.webhookUrl() != null) {
-            // Empty string clears the URL.
-            m.setWebhookUrl(WebhookUrls.normalize(cmd.webhookUrl()));
+            // Empty string clears the URL. An unchanged one is not checked again, so other changes still save.
+            if (!cmd.webhookUrl().trim().equals(m.getWebhookUrl())) {
+                m.setWebhookUrl(webhookTargets.normalize("webhookUrl", cmd.webhookUrl(), m.isLive()));
+            }
         }
         if (cmd.maxAmount() != null) {
             validateMaxAmount(cmd.maxAmount());

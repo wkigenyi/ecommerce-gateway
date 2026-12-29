@@ -135,11 +135,14 @@ class WebhookDeliveryIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void merchantWithoutWebhookUrlGetsNoDeliveries() throws Exception {
+    void merchantWithoutWebhookUrlHasItsEventKeptButNotSent() throws Exception {
         TestMerchant m = newMerchant("AGGREGATOR", "TEST", null);
         String paymentId = createPayment(m, "0772123456", null);
         awaitPaymentStatus(m, paymentId, "SUCCESSFUL");
-        assertThat(deliveriesFor(paymentId)).isEmpty();
+        JsonNode kept = firstDelivery(paymentId);
+        assertThat(kept.at("/status").asString()).isEqualTo("SKIPPED");
+        assertThat(kept.at("/attempts").asInt()).isZero();
+        assertThat(kept.at("/targetUrl").isMissingNode()).isTrue();
     }
 
     @Test

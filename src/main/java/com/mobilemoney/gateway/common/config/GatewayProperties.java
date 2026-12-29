@@ -205,7 +205,9 @@ public record GatewayProperties(
             /* How long a claimed delivery is reserved for one worker before another may retry it. */
             @DefaultValue("2m") Duration lease,
             @DefaultValue("5s") Duration pollInterval,
-            @DefaultValue("50") int batchSize) {}
+            @DefaultValue("50") int batchSize,
+            /* Development only: lets webhooks go to internal addresses, and LIVE ones over plain http. */
+            @DefaultValue("false") boolean allowLocalUrls) {}
 
     public record Reconciliation(
             /* How often the job looks for payments to re-check. */

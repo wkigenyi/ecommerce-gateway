@@ -21,6 +21,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  http:
+    clients:
+      imperative:
+        # Apache HttpClient is here for webhooks only (WebhookSender); without this, Spring would use it everywhere.
+        factory: jdk
   mvc:
     problemdetails:
       enabled: true
@@ -97,6 +102,8 @@ gateway:
     lease: 2m
     poll-interval: 5s
     batch-size: 50
+    # Development only: allows internal addresses, and plain http for LIVE. Merchants choose these addresses.
+    allow-local-urls: ${WEBHOOK_ALLOW_LOCAL_URLS:false}
   reconciliation:
     interval: ${RECONCILIATION_INTERVAL:60s}
     batch-size: 100

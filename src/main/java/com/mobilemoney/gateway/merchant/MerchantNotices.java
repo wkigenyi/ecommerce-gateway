@@ -1,17 +1,19 @@
 package com.mobilemoney.gateway.merchant;
 
+import java.time.LocalDate;
+
 import org.springframework.stereotype.Service;
 
 import com.mobilemoney.gateway.messaging.MessagingChannel;
 import com.mobilemoney.gateway.messaging.Notifications;
 
 /**
- * Tells a merchant, by email and SMS to its contact details, about its account and API keys. Every message names
+ * Tells a merchant, by email and SMS to its contact details, about its account, API keys and failing webhooks. Every message names
  * the environment (TEST or LIVE). It never holds a key, only the prefix the portal shows. Queued in the caller's
  * transaction, so a change that is rolled back sends nothing.
  */
 @Service
-class MerchantNotices {
+public class MerchantNotices {
 
     private static final String UNEXPECTED = "If you did not expect this, revoke the key in your merchant portal and "
             + "contact us straight away.";
@@ -65,6 +67,19 @@ class MerchantNotices {
                         + "contact us straight away.",
                 env + " API key " + key.getKeyPrefix() + "... of " + m.getCode() + " was revoked and no longer works. "
                         + "Not expected? Contact us.");
+    }
+
+    /** A payment's webhook was given up on. At most once a day for each environment, however many failed. */
+    public void webhooksFailing(Merchant m, ApiEnvironment environment, LocalDate day) {
+        send(m, "WEBHOOK_FAILING", "webhook-failing:" + m.getId() + ":" + environment + ":" + day,
+                "Your " + environment + " webhooks are failing",
+                "We could not deliver a " + environment + " payment webhook for your merchant account (" + m.getCode()
+                        + ") after several tries over many hours, so we have stopped trying. The payment itself is "
+                        + "not affected, but your system may not know its result.\n\nThe Webhooks page of your merchant "
+                        + "portal shows what went wrong. Once it is fixed, send a test webhook, then resend the missed "
+                        + "ones from the same page.\n\nWe send this at most once a day, so others may have failed too.",
+                environment + " webhooks for " + m.getCode() + " are failing. Your system may be missing payment "
+                        + "results. See Webhooks in your merchant portal.");
     }
 
     private static String meaning(MerchantApiKey key) {

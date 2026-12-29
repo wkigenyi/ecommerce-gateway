@@ -63,9 +63,9 @@ class AdminWebhookController {
     /** Re-sends a delivery (typically a DEAD one) with a fresh retry schedule. */
     @PostMapping("/{id}/replay")
     DeliveryResponse replay(@PathVariable UUID id) {
-        if (!outbox.replay(id, clock.instant())) {
-            throw ApiException.notFound("Webhook delivery");
-        }
+        get(id);
+        dispatcher.requireTarget(id);
+        outbox.replay(id, clock.instant());
         dispatcher.onEnqueued(new WebhookEnqueued(id));
         return get(id);
     }

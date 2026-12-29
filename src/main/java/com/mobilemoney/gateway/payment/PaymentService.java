@@ -24,7 +24,7 @@ import com.mobilemoney.gateway.common.msisdn.Msisdn;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.merchant.Merchant;
 import com.mobilemoney.gateway.merchant.MerchantService;
-import com.mobilemoney.gateway.merchant.WebhookUrls;
+import com.mobilemoney.gateway.merchant.WebhookTargets;
 import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.provider.ProviderException;
 import com.mobilemoney.gateway.provider.ProviderRequest;
@@ -76,10 +76,14 @@ public class PaymentService {
     private final MerchantBilling billing;
     private final PlatformSettings settings;
 
+    private final WebhookTargets webhookTargets;
+
     public PaymentService(PaymentRepository payments, MerchantService merchants, NetworkRouter router,
                           ProviderSelector selector, PaymentStatusService status, PaymentEventRecorder events,
                           TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics,
-                          MerchantBilling billing, PlatformSettings settings) {
+                          MerchantBilling billing, PlatformSettings settings,
+                          WebhookTargets webhookTargets) {
+        this.webhookTargets = webhookTargets;
         this.billing = billing;
         this.settings = settings;
         this.payments = payments;
@@ -110,7 +114,8 @@ public class PaymentService {
         Msisdn msisdn = Msisdn.parse(cmd.msisdn());
         String currency = cmd.currency() == null ? props.payments().currency() : cmd.currency().trim().toUpperCase();
         String reference = cmd.merchantReference().trim();
-        String callbackUrl = WebhookUrls.normalize(cmd.callbackUrl());
+        String callbackUrl = webhookTargets.normalize("callbackUrl", cmd.callbackUrl(),
+                principal.environment() == ApiEnvironment.LIVE);
         String description = cmd.description() == null ? null : cmd.description().trim();
         String requestHash = Hashing.sha256Hex(String.join("|", String.valueOf(cmd.amount()), currency,
                 msisdn.value(), String.valueOf(cmd.provider()), reference, Objects.toString(description, ""),
