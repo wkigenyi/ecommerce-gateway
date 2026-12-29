@@ -176,6 +176,9 @@ gateway:
     password: ${FINERACT_PASSWORD:}
     connect-timeout: 5s
     read-timeout: ${FINERACT_READ_TIMEOUT:30s}
+    # The accountant creates the ledger accounts; the gateway lists them under Settings > Fineract and waits.
+    # true (the dev profile) creates the missing ones instead.
+    create-gl-accounts: ${FINERACT_CREATE_GL_ACCOUNTS:false}
   billing:
     # VAT on fees in basis points: 0 until VAT-registered, then 1800 (18%).
     vat-rate-bps: ${VAT_RATE_BPS:0}

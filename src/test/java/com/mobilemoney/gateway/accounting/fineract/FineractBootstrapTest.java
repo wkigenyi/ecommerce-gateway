@@ -67,6 +67,7 @@ class FineractBootstrapTest {
     }
 
     FineractBootstrap bootstrap;
+    FineractClient client;
 
     @BeforeAll
     static void start() {
@@ -84,8 +85,10 @@ class FineractBootstrapTest {
         fineract.resetAll();
         var config = new GatewayProperties.Fineract(true, fineract.baseUrl() + "/api/v1", "default", "mifos",
                 "password", java.time.ZoneId.of("Africa/Kampala"), Duration.ofSeconds(2), Duration.ofSeconds(5),
-                Duration.ofSeconds(60), Duration.ofSeconds(15), Duration.ofSeconds(5));
-        bootstrap = new FineractBootstrap(new FineractClient(RestClient.builder(), config, JsonMapper.builder().build()));
+                Duration.ofSeconds(60), Duration.ofSeconds(15), Duration.ofSeconds(5), false);
+        client = new FineractClient(RestClient.builder(), config, JsonMapper.builder().build());
+        // As in local development; the tests about the accountant's chart use the default, false.
+        bootstrap = new FineractBootstrap(client, true);
         for (String path : new String[] {"/glaccounts", "/paymenttypes", "/charges", "/savingsproducts"}) {
             fineract.stubFor(post(urlEqualTo("/api/v1" + path))
                     .willReturn(aResponse().withStatus(200).withTransformers("new-resource-id")));
@@ -215,6 +218,68 @@ class FineractBootstrapTest {
     }
 
     @Test
+    void waitsForTheAccountantWhenAccountsAreMissingAndChangesNothing() {
+        // Half a chart, and nothing else set up: not even the currency may be touched.
+        FineractStubs.lists(fineract, "[{\"code\":\"USD\"}]", "[{\"id\":1,\"glCode\":\"1100\",\"type\":{\"id\":1}},"
+                + "{\"id\":7,\"glCode\":\"2900\",\"type\":{\"id\":1}}]", "[]", "[]", "[]");
+
+        assertThatThrownBy(() -> new FineractBootstrap(client, false).run())
+                .isInstanceOf(FineractBootstrap.ChartNotReady.class)
+                .hasMessageContaining("24 of the gateway's 26 required ledger accounts are missing in Fineract (1110, ")
+                .hasMessageContaining("wrong type in Fineract (2900)")
+                .hasMessageContaining("Settings > Fineract");
+        assertNothingWritten();
+    }
+
+    @Test
+    void finishesSetUpWithTheAccountantsAccountsWithoutTouchingThem() {
+        // The accountant's names, a header, a disabled one and one without manual entries: none stops an upgrade.
+        StringBuilder gl = new StringBuilder("[");
+        FineractStubs.ids().gl().forEach((a, id) -> gl.append(gl.length() > 1 ? "," : "").append("{\"id\":").append(id)
+                .append(",\"glCode\":\"").append(a.code).append("\",\"name\":\"Ours ").append(a.code)
+                .append("\",\"disabled\":").append(a == GlAccount.PAYOUT_CHARGES)
+                .append(",\"manualEntriesAllowed\":").append(a != GlAccount.SETTLEMENT_BANK)
+                .append(",\"usage\":{\"id\":").append(a == GlAccount.RETAINED_EARNINGS ? 2 : 1)
+                .append("},\"type\":{\"id\":").append(a.type.id).append("}}"));
+        FineractStubs.lists(fineract, "[{\"code\":\"UGX\"}]", gl + "]", "[]", "[]", "[]");
+
+        FineractCatalog catalog = new FineractBootstrap(client, false).run();
+
+        assertThat(catalog.glAccounts()).isEqualTo(FineractStubs.ids().gl());
+        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/glaccounts")));
+        fineract.verify(0, putRequestedFor(urlPathMatching("/api/v1/glaccounts/.*")));
+        fineract.verify(PaymentChannel.values().length, postRequestedFor(urlEqualTo("/api/v1/paymenttypes")));
+        fineract.verify(FeeCharge.values().length, postRequestedFor(urlEqualTo("/api/v1/charges")));
+        fineract.verify(SavingsProduct.values().length, postRequestedFor(urlEqualTo("/api/v1/savingsproducts")));
+    }
+
+    @Test
+    void doesNotWaitForOptionalAccounts() {
+        // 2210 and 5200 missing, and 3100 taken by an asset.
+        StringBuilder gl = new StringBuilder("[");
+        FineractStubs.ids().gl().forEach((a, id) -> {
+            if (a != GlAccount.EXCISE_DUTY_PAYABLE && a != GlAccount.PAYOUT_CHARGES) {
+                gl.append(gl.length() > 1 ? "," : "").append("{\"id\":").append(id).append(",\"glCode\":\"")
+                        .append(a.code).append("\",\"type\":{\"id\":")
+                        .append(a == GlAccount.RETAINED_EARNINGS ? 1 : a.type.id).append("}}");
+            }
+        });
+        FineractStubs.lists(fineract, "[{\"code\":\"UGX\"}]", gl + "]", "[]", "[]", "[]");
+
+        FineractCatalog catalog = new FineractBootstrap(client, false).run();
+
+        assertThat(catalog.glAccounts()).hasSize(26).doesNotContainKeys(GlAccount.EXCISE_DUTY_PAYABLE,
+                GlAccount.PAYOUT_CHARGES, GlAccount.RETAINED_EARNINGS);
+        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/glaccounts")));
+        assertThatThrownBy(() -> catalog.glAccount(GlAccount.PAYOUT_CHARGES)).hasMessageContaining("5200");
+    }
+
+    private void assertNothingWritten() {
+        fineract.verify(0, postRequestedFor(urlPathMatching("/api/v1/.*")));
+        fineract.verify(0, putRequestedFor(urlPathMatching("/api/v1/.*")));
+    }
+
+    @Test
     void refusesAGlCodeWithTheWrongAccountType() {
         // 2900 must be a liability; here someone made it an asset.
         FineractStubs.lists(fineract, "[{\"code\":\"UGX\"}]", "[{\"id\":7,\"glCode\":\"2900\",\"type\":{\"id\":1}}]",
@@ -223,7 +288,8 @@ class FineractBootstrapTest {
         assertThatThrownBy(() -> bootstrap.run())
                 .isInstanceOf(FineractBootstrap.SetupConflict.class)
                 .hasMessageContaining("2900");
-        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/savingsproducts")));
+        // Not even the missing accounts, though this gateway may create them.
+        assertNothingWritten();
     }
 
     @Test

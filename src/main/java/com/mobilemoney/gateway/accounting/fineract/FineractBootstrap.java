@@ -20,9 +20,13 @@ import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChanne
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 
 /**
- * Makes Fineract match {@link AccountingSetup}: enables UGX, then finds or creates each GL account, payment type,
- * charge and savings product, and returns their ids. Safe to run any number of times and from several gateway
- * instances: items are matched by GL code or exact name, and only missing ones are created. An existing product
+ * Makes Fineract match {@link AccountingSetup}: checks the GL accounts, enables UGX, then finds or creates each
+ * payment type, charge and savings product, and returns their ids. GL accounts are the accountant's to create: while
+ * a required one is missing or of the wrong type, the run changes nothing and fails with {@link ChartNotReady}. Only with
+ * {@code gateway.fineract.create-gl-accounts} (local development) are missing ones created.
+ *
+ * <p>Safe to run any number of times and from several gateway instances: items are matched by GL code or exact
+ * name, and only missing ones are created. An existing product
  * also gets the payment channel and charge mappings it is missing (a new payment type, such as "Card release" on
  * the settlement product): adding a mapping changes nothing already booked.
  *
@@ -49,16 +53,27 @@ public class FineractBootstrap {
         }
     }
 
-    private final FineractClient fineract;
+    /** Required GL accounts are missing or of the wrong type. Nothing was changed. */
+    public static class ChartNotReady extends SetupConflict {
+        ChartNotReady(String message) {
+            super(message);
+        }
+    }
 
-    public FineractBootstrap(FineractClient fineract) {
+    private final FineractClient fineract;
+    private final boolean createGlAccounts;
+
+    public FineractBootstrap(FineractClient fineract, boolean createGlAccounts) {
         this.fineract = fineract;
+        this.createGlAccounts = createGlAccounts;
     }
 
     public FineractCatalog run() {
         long headOffice = headOffice();
+        // First, so that an incomplete chart leaves Fineract as it was.
+        ChartOfAccounts chart = requireChart();
         ensureCurrency();
-        Map<GlAccount, Long> gl = ensureGlAccounts();
+        Map<GlAccount, Long> gl = glAccounts(chart);
         Map<PaymentChannel, Long> paymentTypes = ensurePaymentTypes();
         Map<FeeCharge, Long> charges = ensureCharges();
         Map<SavingsProduct, Long> products = ensureProducts(gl, paymentTypes, charges);
@@ -87,34 +102,40 @@ public class FineractBootstrap {
         }
     }
 
-    private Map<GlAccount, Long> ensureGlAccounts() {
-        Map<String, JsonNode> byCode = new HashMap<>();
-        for (JsonNode a : fineract.get("/glaccounts")) {
-            byCode.put(a.path("glCode").asString(), a);
+    private ChartOfAccounts requireChart() {
+        ChartOfAccounts chart = ChartOfAccounts.compare(fineract.get("/glaccounts"));
+        boolean ready = chart.wrongType().isEmpty() && (createGlAccounts || chart.missing().isEmpty());
+        if (!ready) {
+            throw new ChartNotReady(chart.problem() + " Settings > Fineract lists them. Bookings wait until the "
+                    + "accountant has corrected this in Fineract, then continue by themselves.");
         }
+        return chart;
+    }
+
+    private Map<GlAccount, Long> glAccounts(ChartOfAccounts chart) {
         Map<GlAccount, Long> ids = new EnumMap<>(GlAccount.class);
-        for (GlAccount a : GlAccount.values()) {
-            JsonNode existing = byCode.get(a.code);
-            if (existing != null) {
-                int type = existing.path("type").path("id").asInt();
-                if (type != a.type.id) {
-                    throw new SetupConflict("GL account " + a.code + " exists with type id " + type + ", expected "
-                            + a.type + " (" + a.type.id + ")");
-                }
-                ids.put(a, existing.path("id").asLong());
-                continue;
+        for (ChartOfAccounts.Entry e : chart.entries()) {
+            if (e.usable()) {
+                ids.put(e.account(), e.found().id());
+            } else if (e.found() == null && createGlAccounts) {
+                ids.put(e.account(), createGlAccount(e.account()));
             }
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("name", a.title);
-            body.put("glCode", a.code);
-            body.put("type", a.type.id);
-            body.put("usage", GL_USAGE_DETAIL);
-            body.put("manualEntriesAllowed", true);
-            body.put("description", "Created by the mobile money gateway");
-            ids.put(a, fineract.post("/glaccounts", body).path("resourceId").asLong());
-            log.info("Fineract: created GL account {} {}", a.code, a.title);
+            // Else optional: requireChart() has refused a required one. It stays out of the catalog.
         }
         return ids;
+    }
+
+    private long createGlAccount(GlAccount a) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", a.title);
+        body.put("glCode", a.code);
+        body.put("type", a.type.id);
+        body.put("usage", GL_USAGE_DETAIL);
+        body.put("manualEntriesAllowed", true);
+        body.put("description", "Created by the mobile money gateway");
+        long id = fineract.post("/glaccounts", body).path("resourceId").asLong();
+        log.info("Fineract: created GL account {} {}", a.code, a.title);
+        return id;
     }
 
     private Map<PaymentChannel, Long> ensurePaymentTypes() {

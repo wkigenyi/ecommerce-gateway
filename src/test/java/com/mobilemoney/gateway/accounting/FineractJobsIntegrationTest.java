@@ -106,6 +106,35 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         assertThat(setup.catalog()).isPresent();
     }
 
+    // --- waiting for the accountant's chart ---
+
+    @Test
+    void bookingsWaitForMissingAccountsAndContinueByThemselves() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 9);
+        entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 27);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(4242))));
+        fineract.stubFor(WireMock.get(urlEqualTo("/api/v1/glaccounts")).willReturn(okJson("[]")));
+        setup.reset();
+        setup.ensureSetUp();
+
+        assertThat(postingJob.runOnce()).isZero();
+        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/glaccounts")));
+        fineract.verify(0, postRequestedFor(urlEqualTo(BATCH)));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/admin/merchants/" + merchant + "/accounting").with(admin()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.setupReady").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.setupError").value(org.hamcrest.Matchers.containsString("Settings > Fineract")));
+
+        // The accountant adds them; the next scheduled attempt finds them.
+        FineractStubs.alreadySetUp(fineract);
+        setup.ensureSetUp();
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+    }
+
     // --- day bookings ---
 
     static final String BATCH = "/api/v1/batches?enclosingTransaction=true";

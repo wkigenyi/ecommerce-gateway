@@ -58,6 +58,9 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
     @Autowired
     FineractConnections connections;
 
+    @Autowired
+    FineractLedgerAccounts ledgerAccounts;
+
     /** The merchant accounts the "same books" check will look up, as the gateway has them. */
     List<Opened> opened;
 
@@ -70,7 +73,8 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
         books.stubFor(get(urlEqualTo("/fineract-provider/actuator/info"))
                 .willReturn(okJson("{\"git\":{\"build\":{\"version\":\"1.16.1\"}}}")));
         String gl = Arrays.stream(AccountingSetup.GlAccount.values())
-                .map(a -> "{\"glCode\":\"" + a.code + "\"}").collect(Collectors.joining(",", "[", "]"));
+                .map(a -> "{\"glCode\":\"" + a.code + "\",\"name\":\"" + a.title + "\",\"type\":{\"id\":" + a.type.id
+                        + "}}").collect(Collectors.joining(",", "[", "]"));
         books.stubFor(get(urlPathEqualTo("/fineract-provider/api/v1/glaccounts"))
                 .withBasicAuth("svc", "right").withHeader("Fineract-Platform-TenantId", equalTo("default"))
                 .willReturn(okJson(gl)));
@@ -121,6 +125,120 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
             books.verify(getRequestedFor(urlEqualTo("/fineract-provider/api/v1/savingsaccounts/"
                     + opened.getFirst().id())));
         }
+    }
+
+    /** 1100 fine under another name, 1110 an expense, 1200 without manual entries, 1210 likewise (allowed: the
+     *  gateway sends it no journal entries), 1900 disabled, 2100 a header; the rest missing. */
+    private static final String MIXED_CHART = "["
+            + gl("1100", "Cash at MTN", 1, 1, false, true) + "," + gl("1110", "Rent", 5, 1, false, true) + ","
+            + gl("1200", "Settlement bank account", 1, 1, false, false) + ","
+            + gl("1210", "MTN MoMo disbursement wallet", 1, 1, false, false) + ","
+            + gl("1900", "Accounting suspense", 1, 1, true, true) + ","
+            + gl("2100", "Merchant settlement payable", 2, 2, false, true) + "]";
+
+    private static String gl(String code, String name, int type, int usage, boolean disabled, boolean manual) {
+        return "{\"id\":1,\"glCode\":\"" + code + "\",\"name\":\"" + name + "\",\"type\":{\"id\":" + type
+                + "},\"usage\":{\"id\":" + usage + "},\"disabled\":" + disabled + ",\"manualEntriesAllowed\":"
+                + manual + "}";
+    }
+
+    private void stubChart(int httpStatus, String body) {
+        books.stubFor(get(urlPathEqualTo("/fineract-provider/api/v1/glaccounts")).withBasicAuth("svc", "right")
+                .willReturn(aResponse().withStatus(httpStatus).withHeader("Content-Type", "application/json")
+                        .withBody(body)));
+    }
+
+    private static FineractConnection connection(String baseUrl, String password) {
+        return new FineractConnection(baseUrl, "default", "svc", password, java.time.Duration.ofSeconds(2),
+                java.time.Duration.ofSeconds(5));
+    }
+
+    @Test
+    void theTestCountsAccountsOfTheWrongTypeAsAProblemButStillPasses() throws Exception {
+        stubChart(200, MIXED_CHART);
+
+        JsonNode report = parse(test(candidate("right")).andExpect(jsonPath("$.passed").value(true))
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(statusOf(report, "CHART")).isEqualTo("WARN");
+        assertThat(messageOf(report, "CHART")).contains("20 of the gateway's 26 required", "wrong type in Fineract (1110)")
+                .doesNotContain("Set-up creates");
+    }
+
+    @Test
+    void listsTheLedgerAccountsNextToWhatFineractHas() {
+        stubChart(200, MIXED_CHART);
+
+        FineractLedgerAccounts.Report report = ledgerAccounts.read(connection(base(), "right"));
+
+        assertThat(report.state()).isEqualTo(FineractLedgerAccounts.State.READ);
+        assertThat(report.message()).isNull();
+        assertThat(report.counts()).isEqualTo(new FineractLedgerAccounts.Counts(29, 26, 2, 23, 1, 3, 0, 21));
+        assertThat(account(report, "1100").status()).isEqualTo("PRESENT");
+        assertThat(account(report, "1100").nameDiffers()).isTrue();
+        assertThat(account(report, "1100").inFineract().name()).isEqualTo("Cash at MTN");
+        assertThat(account(report, "1110").status()).isEqualTo("WRONG_TYPE");
+        assertThat(account(report, "1110").statusMessage()).contains("EXPENSE").contains("ASSET");
+        assertThat(account(report, "1200").status()).isEqualTo("NO_MANUAL_ENTRIES");
+        assertThat(account(report, "1210").status()).isEqualTo("PRESENT");
+        assertThat(account(report, "1210").nameDiffers()).isFalse();
+        assertThat(account(report, "1900").status()).isEqualTo("DISABLED");
+        assertThat(account(report, "2100").status()).isEqualTo("HEADER");
+        assertThat(account(report, "2210").status()).isEqualTo("MISSING");
+        assertThat(account(report, "2210").inFineract()).isNull();
+        assertThat(account(report, "2210").required()).isFalse();
+        assertThat(account(report, "2210").statusMessage()).contains("Optional");
+        assertThat(account(report, "4900").required()).isTrue();
+        // Only accounts something books to say what does.
+        assertThat(report.accounts()).allSatisfy(a -> assertThat(a.usedBy().isEmpty())
+                .isEqualTo(a.use() != AccountingSetup.Use.BOOKED));
+    }
+
+    @Test
+    void theListSaysWhyFineractCouldNotBeRead() {
+        assertUnread(connection(base(), "wrong"), FineractLedgerAccounts.State.SIGN_IN_REFUSED);
+        assertUnread(connection("http://localhost:1/fineract-provider/api/v1", "right"),
+                FineractLedgerAccounts.State.UNREACHABLE);
+        assertUnread(connection("", "right"), FineractLedgerAccounts.State.NOT_CONFIGURED);
+        stubChart(403, "{\"developerMessage\":\"User has no authority to view glaccounts\"}");
+        assertUnread(connection(base(), "right"), FineractLedgerAccounts.State.NOT_ALLOWED);
+        stubChart(500, "{}");
+        assertUnread(connection(base(), "right"), FineractLedgerAccounts.State.ERROR);
+    }
+
+    private void assertUnread(FineractConnection c, FineractLedgerAccounts.State state) {
+        FineractLedgerAccounts.Report report = ledgerAccounts.read(c);
+        assertThat(report.state()).isEqualTo(state);
+        assertThat(report.message()).isNotBlank();
+        assertThat(report.counts().unknown()).isEqualTo(29);
+        assertThat(report.counts().stopsSetUp()).isZero();
+    }
+
+    private static FineractLedgerAccounts.Account account(FineractLedgerAccounts.Report report, String code) {
+        return report.accounts().stream().filter(a -> a.code().equals(code)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void theListIsServedToAdminsEvenWithFineractOff() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/admin/settings/fineract/accounts").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("OFF"))
+                .andExpect(jsonPath("$.checkedAt").exists())
+                .andExpect(jsonPath("$.gatewayCreatesMissing").value(false))
+                .andExpect(jsonPath("$.counts.unknown").value(29))
+                .andExpect(jsonPath("$.accounts.length()").value(29))
+                .andExpect(jsonPath("$.accounts[0].code").value("1100"))
+                .andExpect(jsonPath("$.accounts[0].type").value("ASSET"))
+                .andExpect(jsonPath("$.accounts[0].use").value("BOOKED"))
+                .andExpect(jsonPath("$.accounts[0].usage").value("DETAIL"))
+                .andExpect(jsonPath("$.accounts[0].manualEntriesNeeded").value(true))
+                .andExpect(jsonPath("$.accounts[0].status").value("UNKNOWN"))
+                .andExpect(jsonPath("$.accounts[0].purpose").isNotEmpty());
+        TestMerchant merchant = newMerchant("AGGREGATOR", "TEST");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/admin/settings/fineract/accounts").header("Authorization", merchant.bearer()))
+                .andExpect(status().is4xxClientError());
     }
 
     @Test

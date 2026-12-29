@@ -11,6 +11,8 @@ import org.springframework.web.client.RestClient;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import com.mobilemoney.gateway.common.config.GatewayProperties;
+
 /**
  * Fineract beans, only when {@code gateway.fineract.enabled=true}. The connection comes from
  * {@link FineractConnections}: the console's, else the environment's. A missing one no longer stops start-up:
@@ -55,8 +57,10 @@ class FineractConfig {
     }
 
     @Bean
-    FineractSetup fineractSetup(FineractClient client, MeterRegistry meters, FineractConnections connections) {
-        FineractSetup setup = new FineractSetup(new FineractBootstrap(client), meters);
+    FineractSetup fineractSetup(FineractClient client, MeterRegistry meters, FineractConnections connections,
+                                GatewayProperties props) {
+        FineractSetup setup = new FineractSetup(
+                new FineractBootstrap(client, props.fineract().createGlAccounts()), meters);
         // Registered after the client's listener, so set-up runs against the new connection.
         connections.onChange(c -> setup.reset());
         return setup;

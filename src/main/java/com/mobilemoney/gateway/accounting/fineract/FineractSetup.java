@@ -15,7 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
  * succeeds, then holds the resulting {@link FineractCatalog}. Payments never wait for this: until the catalog is
  * ready, accounting work simply stays queued.
  *
- * <p>Every instance runs it (no lock): it only creates what is missing, and Fineract's unique GL codes and names
+ * <p>Every instance runs it (no lock): it only creates what is missing, and Fineract's unique names and codes
  * turn a race between instances into a failed attempt that the next run resolves by finding the item.
  * Exported as {@code gateway.fineract.ready} (1 once set up).
  */
@@ -43,6 +43,12 @@ public class FineractSetup {
             catalog.set(bootstrap.run());
             lastError = null;
             log.info("Fineract accounting set-up is ready");
+        } catch (FineractBootstrap.ChartNotReady e) {
+            // Waiting for a person, perhaps for days: log it when it changes, not on every retry.
+            if (!e.getMessage().equals(lastError)) {
+                log.warn("Fineract set-up is waiting for the chart of accounts: {}", e.getMessage());
+            }
+            lastError = e.getMessage();
         } catch (FineractBootstrap.SetupConflict e) {
             lastError = e.getMessage();
             log.error("Fineract set-up conflicts with existing configuration; fix it in Fineract: {}", e.getMessage());

@@ -50,12 +50,50 @@ reuse this setup outside local development.
 
 ## Gateway set-up
 
-With `gateway.fineract.enabled=true` (on in the `dev` profile) the gateway sets Fineract up itself shortly
-after start-up: it enables UGX and creates the chart of accounts, payment types, fee charges and the two merchant
-savings products declared in `AccountingSetup` (see docs/accounting-design.md). It only creates what is missing,
-so it runs on every start; if Fineract is down it retries every minute without holding up payments. An existing
-item that contradicts the declaration (for example a GL code with another account type) is never changed: the
-set-up logs the conflict and stops for a person to fix it. Metric `gateway.fineract.ready` is 1 once done.
+**The accountant creates the ledger (GL) accounts; the gateway creates the rest.** With
+`gateway.fineract.enabled=true` (on in the `dev` profile) the gateway sets Fineract up shortly after start-up:
+
+1. It checks that the 29 GL accounts declared in `AccountingSetup` (see docs/accounting-design.md) are there, by
+   code, each with the right type. 26 are required: while one of those is missing or of the wrong type, it changes
+   nothing in Fineract. 2210, 3100 and 5200 are optional, because nothing books to them yet.
+2. It then enables UGX and creates the payment types, fee charges and merchant savings products that are missing.
+
+It runs on every start and retries every minute until it succeeds, without holding up payments. Until then
+bookings and new merchant accounts stay queued; they continue by themselves once the accountant has added the
+accounts. An existing item is never changed or removed (except that a savings product gains payment type and
+charge mappings it lacks); one that contradicts the declaration stops set-up for a person to fix. Metric
+`gateway.fineract.ready` is 1 once done.
+
+**Local development** creates missing GL accounts too: `FINERACT_CREATE_GL_ACCOUNTS` is `true` in the `dev`
+profile and `false` everywhere else.
+
+### The accounts to create
+
+Settings > Fineract in the console lists them (`GET /api/admin/settings/fineract/accounts`, read from Fineract at
+that moment): code, name, type, what each is for, and whether it is there. In Fineract, choose usage **Detail**.
+The name is free: accounts are matched by code.
+
+| Status | Meaning | Set-up |
+|---|---|---|
+| `PRESENT` | Fine | |
+| `MISSING` | No account with this code | waits, unless optional |
+| `WRONG_TYPE` | The code belongs to an account of another type | waits, unless optional |
+| `DISABLED`, `HEADER` | Disabled, or a heading instead of a detail account | goes on, warning only |
+| `NO_MANUAL_ENTRIES` | Refuses manual entries, and the gateway sends journal entries to it | goes on, warning only |
+| `UNKNOWN` | Fineract could not be read | |
+
+**Manual entries** are needed only on the eight accounts the gateway sends journal entries to (card settlements,
+MTN and Airtel statements): 1100, 1110, 1120, 1200, 1900, 5100, 5110 and 5120. Fineract refuses a journal entry to
+an account that is disabled or has manual entries off (`validateGLAccountForTransaction`); those entries then fail.
+Bookings on merchant accounts are not checked that way, and nor is usage.
+
+### Upgrading
+
+- An installation whose accounts exist with the right types: nothing changes. The warnings above never stop it.
+- One with accounts still missing, for example from before card money (1120, 1310, 1950, 2120, 4110, 4310,
+  5120): earlier versions created them at the next start. Now bookings queue until the accountant adds them, so
+  add them before upgrading.
+- The service user no longer needs permission to create GL accounts, only to read them.
 
 `scripts/dev-restart.ps1` starts Postgres and Fineract before the gateway. To start Fineract from scratch, remove
 its data and restart:
@@ -73,7 +111,8 @@ timeouts. The environment's values stay the default; "back to the environment" r
 
 - **Test** tries a connection and changes nothing: does the server answer and which Fineract version it runs
   (from `/fineract-provider/actuator/info`; the gateway is tested with 1.16), does it accept the user on that
-  tenant, is the gateway's chart of accounts there, and are these **the same books**: up to three merchant
+  tenant, does it have the gateway's ledger accounts
+  with the right types (a warning only), and are these **the same books**: up to three merchant
   accounts the gateway opened are looked up there by id and must have the same account numbers.
 - **Save** runs the test again and refuses the connection if any part fails, above all other books: the
   gateway's merchant accounts and bookings refer to accounts in the books it has, so pointing it at others

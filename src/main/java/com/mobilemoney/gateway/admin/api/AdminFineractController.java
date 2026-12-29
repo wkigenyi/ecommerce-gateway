@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mobilemoney.gateway.accounting.fineract.FineractConnection;
 import com.mobilemoney.gateway.accounting.fineract.FineractConnectionCheck;
 import com.mobilemoney.gateway.accounting.fineract.FineractConnections;
+import com.mobilemoney.gateway.accounting.fineract.FineractLedgerAccounts;
 import com.mobilemoney.gateway.accounting.fineract.FineractSetup;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 
@@ -42,7 +43,8 @@ class AdminFineractController {
             new Field("tenant", "Tenant", false, "Which set of books on that server. The same rule: another "
                     + "tenant is other books and is refused once merchant accounts exist."),
             new Field("username", "User name", false, "The service user the gateway signs in as. Without the "
-                    + "permissions to read and write the chart of accounts, savings accounts and batches, bookings and "
+                    + "permissions to read the chart of accounts, and to read and write savings accounts, journal "
+                    + "entries and batches, bookings and "
                     + "new merchant accounts fail and queue until "
                     + "fixed; payments are not affected."),
             new Field("password", "Password", true, "Stored encrypted; never shown again. Leave it empty to keep "
@@ -89,12 +91,14 @@ class AdminFineractController {
     private final FineractConnections connections;
     private final ObjectProvider<FineractSetup> setup;
     private final GatewayProperties props;
+    private final FineractLedgerAccounts ledgerAccounts;
 
     AdminFineractController(FineractConnections connections, ObjectProvider<FineractSetup> setup,
-                            GatewayProperties props) {
+                            GatewayProperties props, FineractLedgerAccounts ledgerAccounts) {
         this.connections = connections;
         this.setup = setup;
         this.props = props;
+        this.ledgerAccounts = ledgerAccounts;
     }
 
     @GetMapping
@@ -107,6 +111,15 @@ class AdminFineractController {
                 env == null || env.tenantZone() == null ? ZoneId.of("Africa/Kampala") : env.tenantZone(),
                 s == null ? new SetUpStatus(null, null) : new SetUpStatus(s.catalog().isPresent(), s.lastError()),
                 FIELDS, GENERAL_IMPACT);
+    }
+
+    /**
+     * The ledger accounts the gateway needs, for the accountant, and whether Fineract has them: read from Fineract
+     * now. Changes nothing, and does not hurry set-up, which looks again by itself every minute.
+     */
+    @GetMapping("/accounts")
+    FineractLedgerAccounts.Report accounts() {
+        return ledgerAccounts.read();
     }
 
     /** Tries the entries without saving them. An empty password means the one in force. */

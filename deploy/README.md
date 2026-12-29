@@ -98,6 +98,8 @@ Edit `.env`, then run `docker compose up -d --wait`.
   cloud firewall.
 - **Fineract on the same VM:** use `http://host.docker.internal:<port>/fineract-provider/api/v1`. `localhost` inside
   the gateway's container is the container itself.
+- **The accountant creates the ledger accounts in Fineract.** The console lists them under Settings > Fineract.
+  Until the required ones are there, payments work and bookings queue; they go out by themselves afterwards.
 - Until Fineract is connected, payments work but nothing is booked and there are no balances to pay out.
 
 ## Running it

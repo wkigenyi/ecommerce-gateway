@@ -27,8 +27,10 @@ points from research, configurable per merchant, and need sign-off.
 
 ## 2. Fineract set-up
 
-All of this is created by an idempotent bootstrap in the gateway (runs at start-up, creates only what is
-missing, matched by name or `externalId`), so local, staging and production are configured the same way.
+The accountant creates the GL accounts (2.1); the gateway lists them under Settings > Fineract and waits for them
+(decided 2026-12-29; local development creates them itself). The rest is created by an idempotent bootstrap in the
+gateway (runs at start-up, creates only what is missing, matched by name or `externalId`), so local, staging and
+production are configured the same way. See docs/fineract.md.
 
 - Tenant `default`, one office (Head Office), tenant time zone `Africa/Kampala`.
 - Currency **UGX**, 0 decimal places. Amounts are whole shillings everywhere.

@@ -3,10 +3,7 @@ package com.mobilemoney.gateway.accounting.fineract;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -119,7 +116,7 @@ public class FineractConnectionCheck {
         }
     }
 
-    private static String signInProblem(FineractException e, FineractConnection c) {
+    static String signInProblem(FineractException e, FineractConnection c) {
         return switch (e.status()) {
             case 0 -> "Couldn't reach Fineract at " + c.baseUrl() + ": " + e.getMessage();
             case 401 -> "Fineract refused the user name or password for " + c.username() + ".";
@@ -130,19 +127,15 @@ public class FineractConnectionCheck {
         };
     }
 
+    /** Never FAILs: accounts can be corrected in Fineract after the connection is saved; bookings wait until then. */
     private static Check chart(JsonNode glAccounts) {
-        Set<String> present = new HashSet<>();
-        for (JsonNode gl : glAccounts) {
-            present.add(gl.path("glCode").asString(""));
+        ChartOfAccounts chart = ChartOfAccounts.compare(glAccounts);
+        if (chart.missing().isEmpty() && chart.wrongType().isEmpty()) {
+            return new Check(Item.CHART, Status.OK,
+                    "All " + chart.required() + " ledger accounts the gateway requires are there");
         }
-        List<String> missing = Arrays.stream(AccountingSetup.GlAccount.values())
-                .map(a -> a.code).filter(code -> !present.contains(code)).toList();
-        int total = AccountingSetup.GlAccount.values().length;
-        if (missing.isEmpty()) {
-            return new Check(Item.CHART, Status.OK, "All " + total + " of the gateway's ledger accounts are there");
-        }
-        return new Check(Item.CHART, Status.WARN, missing.size() + " of the gateway's " + total
-                + " ledger accounts are missing (" + String.join(", ", missing) + "). Set-up creates them.");
+        return new Check(Item.CHART, Status.WARN, chart.problem()
+                + " The accountant corrects this in Fineract; bookings wait until then.");
     }
 
     /** Up to three opened merchant accounts must be there under the same account numbers. */

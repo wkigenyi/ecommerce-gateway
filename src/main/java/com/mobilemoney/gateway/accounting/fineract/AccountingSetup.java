@@ -10,8 +10,9 @@ import com.mobilemoney.gateway.merchant.AccountMode;
  * What the gateway needs to exist in Fineract, as declared in docs/accounting-design.md: the chart of accounts,
  * the payment types money moves through, the fee charges, and the three merchant savings products (section 10 adds
  * card money).
- * {@link FineractBootstrap} creates whatever is missing. Codes and names are matched exactly, so renaming one here
- * creates a new item in Fineract rather than renaming the old one.
+ * {@link FineractBootstrap} creates whatever is missing, except the GL accounts: the accountant creates those (only
+ * local development creates them too). GL accounts are matched by code, the rest by exact name, so renaming one of
+ * those here creates a new item in Fineract rather than renaming the old one.
  */
 public final class AccountingSetup {
 
@@ -30,53 +31,164 @@ public final class AccountingSetup {
         }
     }
 
+    /** Whether anything is booked to a GL account. */
+    public enum Use {
+        /** The gateway's bookings reach it, directly or through a savings product. */
+        BOOKED,
+        /** Fineract's savings products must name it; nothing the gateway does books to it. */
+        REQUIRED_BY_FINERACT,
+        /** Part of the agreed chart, but nothing books to it yet: optional, set-up never waits for it. */
+        RESERVED
+    }
+
+    /** The texts are shown to accountants (Settings > Fineract), so they are plain sentences. */
     public enum GlAccount {
-        MTN_COLLECTION_WALLET("1100", "MTN MoMo collection wallet", GlType.ASSET),
-        AIRTEL_COLLECTION_WALLET("1110", "Airtel Money collection wallet", GlType.ASSET),
+        MTN_COLLECTION_WALLET("1100", "MTN MoMo collection wallet", GlType.ASSET, Use.BOOKED, true,
+                "Money customers paid by MTN MoMo that sits in our MTN collection wallet.",
+                "MTN payments for aggregator merchants",
+                "Invoices that direct merchants pay by MTN MoMo",
+                "MTN statements: provider charges, transfers to the bank and differences"),
+        AIRTEL_COLLECTION_WALLET("1110", "Airtel Money collection wallet", GlType.ASSET, Use.BOOKED, true,
+                "Money customers paid by Airtel Money that sits in our Airtel collection wallet.",
+                "Airtel payments for aggregator merchants",
+                "Invoices that direct merchants pay by Airtel Money",
+                "Airtel statements: provider charges, transfers to the bank and differences"),
         /** What Flutterwave holds for us: card money collected, until it settles to our bank. */
-        CARD_PROCESSOR_RECEIVABLE("1120", "Card processor receivable (Flutterwave)", GlType.ASSET),
-        SETTLEMENT_BANK("1200", "Settlement bank account", GlType.ASSET),
-        MTN_DISBURSEMENT_WALLET("1210", "MTN MoMo disbursement wallet", GlType.ASSET),
-        AIRTEL_DISBURSEMENT_WALLET("1220", "Airtel Money disbursement wallet", GlType.ASSET),
-        DIRECT_FEES_RECEIVABLE("1300", "Direct merchant fees receivable", GlType.ASSET),
+        CARD_PROCESSOR_RECEIVABLE("1120", "Card processor receivable (Flutterwave)", GlType.ASSET, Use.BOOKED, true,
+                "Card money Flutterwave has collected for us and not yet paid to our bank.",
+                "Card payments",
+                "Card refunds and chargebacks",
+                "Card settlements"),
+        SETTLEMENT_BANK("1200", "Settlement bank account", GlType.ASSET, Use.BOOKED, true,
+                "Our bank account: money arrives here from the wallets and Flutterwave, and leaves as "
+                        + "payouts.",
+                "Payouts by bank",
+                "Invoices that direct merchants pay by bank transfer",
+                "Card settlements",
+                "Transfers from the wallets, from MTN and Airtel statements"),
+        MTN_DISBURSEMENT_WALLET("1210", "MTN MoMo disbursement wallet", GlType.ASSET, Use.BOOKED, false,
+                "The MTN MoMo wallet we pay merchants from.",
+                "Payouts to MTN wallets"),
+        AIRTEL_DISBURSEMENT_WALLET("1220", "Airtel Money disbursement wallet", GlType.ASSET, Use.BOOKED, false,
+                "The Airtel Money wallet we pay merchants from.",
+                "Payouts to Airtel wallets"),
+        DIRECT_FEES_RECEIVABLE("1300", "Direct merchant fees receivable", GlType.ASSET, Use.BOOKED, false,
+                "Fees that direct merchants owe us and have not paid yet.",
+                "Platform fees and the VAT on them, until paid"),
         /** Overdraft portfolio of the card product: merchants owing us after chargebacks or refunds. */
-        MERCHANT_CARD_RECEIVABLE("1310", "Merchant card receivable", GlType.ASSET),
+        MERCHANT_CARD_RECEIVABLE("1310", "Merchant card receivable", GlType.ASSET, Use.BOOKED, false,
+                "What merchants owe us when refunds or chargebacks are more than the card money we hold "
+                        + "for them.",
+                "Card refunds and chargebacks beyond a merchant's card balance",
+                "Card write-offs"),
         /** Also the savings reference account: money arriving without a mapped payment type lands here, visibly. */
-        ACCOUNTING_SUSPENSE("1900", "Accounting suspense", GlType.ASSET),
+        ACCOUNTING_SUSPENSE("1900", "Accounting suspense", GlType.ASSET, Use.BOOKED, true,
+                "Differences waiting to be explained. It should normally be zero.",
+                "MTN and Airtel statement lines that match no payment",
+                "Money that arrives in Fineract without a payment type the gateway knows"),
         /** Card money on its way from a card account to a settlement account; 0 once each release is booked. */
-        CARD_RELEASE_CLEARING("1950", "Card release clearing", GlType.ASSET),
-        MERCHANT_SETTLEMENT_PAYABLE("2100", "Merchant settlement payable", GlType.LIABILITY),
-        DIRECT_PREPAID_BALANCES("2110", "Direct merchant prepaid balances", GlType.LIABILITY),
-        MERCHANT_CARD_BALANCES("2120", "Merchant card balances held", GlType.LIABILITY),
-        VAT_PAYABLE("2200", "VAT payable", GlType.LIABILITY),
-        EXCISE_DUTY_PAYABLE("2210", "Excise duty payable", GlType.LIABILITY),
+        CARD_RELEASE_CLEARING("1950", "Card release clearing", GlType.ASSET, Use.BOOKED, false,
+                "Card money on its way from a merchant's card balance to its settlement balance. It "
+                        + "returns to zero once each release is fully booked.",
+                "Card releases",
+                "Settlement money that covers an overdrawn card balance"),
+        MERCHANT_SETTLEMENT_PAYABLE("2100", "Merchant settlement payable", GlType.LIABILITY, Use.BOOKED, false,
+                "What we owe aggregator merchants: money collected for them, less our fees, until it is "
+                        + "paid out.",
+                "Payments for aggregator merchants",
+                "Collection fees, payout fees and the VAT on them",
+                "Card releases",
+                "Payouts"),
+        DIRECT_PREPAID_BALANCES("2110", "Direct merchant prepaid balances", GlType.LIABILITY, Use.BOOKED, false,
+                "Money direct merchants have paid us ahead of their fees.",
+                "Invoice payments beyond what is owed",
+                "Platform fees taken from a prepaid balance"),
+        MERCHANT_CARD_BALANCES("2120", "Merchant card balances held", GlType.LIABILITY, Use.BOOKED, false,
+                "Card money we hold for merchants until it is released to their settlement balance.",
+                "Card payments",
+                "Card fees and the VAT on them",
+                "Card refunds and chargebacks",
+                "Card releases"),
+        VAT_PAYABLE("2200", "VAT payable", GlType.LIABILITY, Use.BOOKED, false,
+                "VAT we charged on our fees and owe to the tax authority.",
+                "VAT on fees, once a VAT rate is set"),
+        EXCISE_DUTY_PAYABLE("2210", "Excise duty payable", GlType.LIABILITY, Use.RESERVED, false,
+                "Excise duty on our fees, if it turns out to apply. Kept ready; nothing is booked to it "
+                        + "today."),
         /** Fineract requires the transfers suspense account of a savings product to be a liability. */
-        TRANSFERS_SUSPENSE("2900", "Transfers suspense", GlType.LIABILITY),
-        RETAINED_EARNINGS("3100", "Retained earnings", GlType.EQUITY),
-        COLLECTION_FEE_INCOME("4100", "Collection fee income (aggregator)", GlType.INCOME),
-        CARD_FEE_INCOME("4110", "Card fee income", GlType.INCOME),
-        PLATFORM_FEE_INCOME("4200", "Platform fee income (direct)", GlType.INCOME),
-        PAYOUT_FEE_INCOME("4300", "Payout fee income", GlType.INCOME),
-        CHARGEBACK_FEE_INCOME("4310", "Chargeback fee income", GlType.INCOME),
+        TRANSFERS_SUSPENSE("2900", "Transfers suspense", GlType.LIABILITY, Use.REQUIRED_BY_FINERACT, false,
+                "Fineract asks for this account on every savings product, for transfers between "
+                        + "accounts. The gateway makes no such transfers, so it stays at zero."),
+        RETAINED_EARNINGS("3100", "Retained earnings", GlType.EQUITY, Use.RESERVED, false,
+                "Profit kept from earlier years, for the accountant's year-end entries. The gateway "
+                        + "books nothing to it."),
+        COLLECTION_FEE_INCOME("4100", "Collection fee income (aggregator)", GlType.INCOME, Use.BOOKED, false,
+                "Fees we earn on mobile money payments collected for aggregator merchants.",
+                "Collection fees"),
+        CARD_FEE_INCOME("4110", "Card fee income", GlType.INCOME, Use.BOOKED, false,
+                "Fees we earn on card payments.",
+                "Card fees"),
+        PLATFORM_FEE_INCOME("4200", "Platform fee income (direct)", GlType.INCOME, Use.BOOKED, false,
+                "Fees we earn from direct merchants, who collect into their own wallets.",
+                "Platform fees"),
+        PAYOUT_FEE_INCOME("4300", "Payout fee income", GlType.INCOME, Use.BOOKED, false,
+                "Fees we charge merchants for paying them out.",
+                "Payout fees, when one is set"),
+        CHARGEBACK_FEE_INCOME("4310", "Chargeback fee income", GlType.INCOME, Use.BOOKED, false,
+                "Fees we charge merchants when a card payment is disputed.",
+                "Chargeback fees, when one is charged"),
         /** Required by Fineract's savings mappings (penalties, interest); unused by the gateway. */
-        OTHER_INCOME("4900", "Other income", GlType.INCOME),
-        MTN_PROVIDER_CHARGES("5100", "MTN provider charges", GlType.EXPENSE),
-        AIRTEL_PROVIDER_CHARGES("5110", "Airtel provider charges", GlType.EXPENSE),
+        OTHER_INCOME("4900", "Other income", GlType.INCOME, Use.REQUIRED_BY_FINERACT, false,
+                "Fineract asks for an income account for penalties and interest on every savings "
+                        + "product. The gateway charges neither, so it stays at zero."),
+        MTN_PROVIDER_CHARGES("5100", "MTN provider charges", GlType.EXPENSE, Use.BOOKED, true,
+                "What MTN charges us for its service.",
+                "MTN statements"),
+        AIRTEL_PROVIDER_CHARGES("5110", "Airtel provider charges", GlType.EXPENSE, Use.BOOKED, true,
+                "What Airtel charges us for its service.",
+                "Airtel statements"),
         /** Flutterwave's fee per payment and its chargeback fees. */
-        CARD_PROCESSOR_CHARGES("5120", "Card processor charges", GlType.EXPENSE),
-        PAYOUT_CHARGES("5200", "Payout charges", GlType.EXPENSE),
+        CARD_PROCESSOR_CHARGES("5120", "Card processor charges", GlType.EXPENSE, Use.BOOKED, true,
+                "What Flutterwave charges us per card payment and per chargeback.",
+                "Card settlements"),
+        PAYOUT_CHARGES("5200", "Payout charges", GlType.EXPENSE, Use.RESERVED, false,
+                "Bank and wallet charges for payouts that we pay ourselves. Kept ready; the gateway does "
+                        + "not book them today."),
         /** Required by Fineract's savings mappings; merchant balances earn no interest. */
-        INTEREST_ON_MERCHANT_BALANCES("5300", "Interest on merchant balances (unused)", GlType.EXPENSE),
-        BAD_DEBTS_WRITTEN_OFF("5900", "Bad debts written off", GlType.EXPENSE);
+        INTEREST_ON_MERCHANT_BALANCES("5300", "Interest on merchant balances (unused)", GlType.EXPENSE, Use.REQUIRED_BY_FINERACT, false,
+                "Fineract asks for an interest account on every savings product. Merchant balances earn "
+                        + "no interest, so it stays at zero."),
+        BAD_DEBTS_WRITTEN_OFF("5900", "Bad debts written off", GlType.EXPENSE, Use.BOOKED, false,
+                "Money merchants owe us that we have given up collecting.",
+                "Card write-offs");
 
         public final String code;
         public final String title;
         public final GlType type;
+        public final Use use;
+        /**
+         * The gateway sends journal entries to it ({@link FineractJournal}), which Fineract refuses on an account
+         * that is disabled or does not allow manual entries. Bookings on merchant accounts have no such rule.
+         */
+        public final boolean journalEntries;
+        public final String purpose;
+        /** What books to it; empty unless {@link Use#BOOKED}. */
+        public final List<String> usedBy;
 
-        GlAccount(String code, String title, GlType type) {
+        GlAccount(String code, String title, GlType type, Use use, boolean journalEntries, String purpose,
+                  String... usedBy) {
             this.code = code;
             this.title = title;
             this.type = type;
+            this.use = use;
+            this.journalEntries = journalEntries;
+            this.purpose = purpose;
+            this.usedBy = List.of(usedBy);
+        }
+
+        /** Whether the gateway can work without it in Fineract. */
+        public boolean required() {
+            return use != Use.RESERVED;
         }
     }
 

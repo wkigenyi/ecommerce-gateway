@@ -125,8 +125,9 @@ public record GatewayProperties(
             /* How often queued merchant accounts are opened in Fineract. */
             @DefaultValue("15s") Duration accountPollInterval,
             /* How often queued accounting postings are sent to Fineract. */
-            @DefaultValue("5s") Duration postingPollInterval) {}
-
+            @DefaultValue("5s") Duration postingPollInterval,
+            /* Create missing GL accounts: local development only. Elsewhere the accountant creates them. */
+            @DefaultValue("false") boolean createGlAccounts) {}
 
     /**
      * Fees and tax. Each fee is {@code percentBps} of the gross amount (50 = 0.50%), rounded half up to whole
