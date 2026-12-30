@@ -24,6 +24,7 @@ import com.mobilemoney.gateway.common.error.ApiException;
 import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.common.id.Ids;
 import com.mobilemoney.gateway.payment.CardProcessorSelector;
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.payment.Payment;
 import com.mobilemoney.gateway.payment.PaymentRepository;
 import com.mobilemoney.gateway.provider.ProviderException;
@@ -42,7 +43,7 @@ import com.mobilemoney.gateway.provider.card.CardProcessor;
  * Refunds and disputes not won together never exceed the payment. Everything books on the card account whatever
  * its balance: it may be overdrawn, and the daily cover and, failing that, a write-off deal with it
  * ({@link CardReleases}, {@link CardWriteOffs}). Only a LIVE, real payment is booked; TEST and simulated ones are
- * recorded the same way and never reach the books.
+ * recorded the same way and never reach the books, except on a test installation ({@link BookedPayments}).
  */
 @Service
 public class CardDisputes {
@@ -77,9 +78,12 @@ public class CardDisputes {
     private final CardProcessorSelector processors;
     private final GatewayProperties props;
     private final Clock clock;
+    private final BookedPayments booked;
 
     public CardDisputes(JdbcClient jdbc, AccountingBookings bookings, PaymentRepository payments,
-                        CardProcessorSelector processors, GatewayProperties props, Clock clock) {
+                        CardProcessorSelector processors, GatewayProperties props, Clock clock,
+                        BookedPayments booked) {
+        this.booked = booked;
         this.jdbc = jdbc;
         this.bookings = bookings;
         this.payments = payments;
@@ -319,7 +323,8 @@ public class CardDisputes {
                     }
                     return new CardPayment(rs.getObject("id", UUID.class), rs.getObject("merchant_id", UUID.class),
                             rs.getLong("amount"), rs.getString("currency"),
-                            "LIVE".equals(rs.getString("environment")) && !rs.getBoolean("simulated"),
+                            booked.includes(ApiEnvironment.valueOf(rs.getString("environment")),
+                                    rs.getBoolean("simulated")),
                             rs.getBoolean("simulated"), rs.getString("provider_transaction_id"));
                 })
                 .optional()

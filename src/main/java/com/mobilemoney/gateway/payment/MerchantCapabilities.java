@@ -6,6 +6,7 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.common.error.ApiException;
@@ -45,9 +46,12 @@ public class MerchantCapabilities {
     private final ProviderSelector networks;
     private final MerchantBilling billing;
     private final GatewayProperties props;
+    private final BookedPayments booked;
 
     public MerchantCapabilities(MerchantService merchants, PaymentService payments, CardPaymentService cards,
-                                ProviderSelector networks, MerchantBilling billing, GatewayProperties props) {
+                                ProviderSelector networks, MerchantBilling billing, GatewayProperties props,
+                                BookedPayments booked) {
+        this.booked = booked;
         this.merchants = merchants;
         this.payments = payments;
         this.cards = cards;
@@ -59,9 +63,9 @@ public class MerchantCapabilities {
     /** Every method the gateway knows, available or not, in a fixed order. */
     public List<Method> methods(MerchantPrincipal principal) {
         Merchant merchant = merchants.get(principal.merchantId());
-        Problem blocked = principal.environment() != ApiEnvironment.LIVE ? null
+        Problem blocked = !booked.billingApplies(principal.environment()) ? null
                 : billing.blockedReason(merchant.getId()).map(reason -> new Problem(ErrorCode.BILLING_BLOCKED,
-                        "New LIVE payments are blocked: " + reason)).orElse(null);
+                        "New " + principal.environment() + " payments are blocked: " + reason)).orElse(null);
 
         List<Network> offered = NETWORKS.stream().map(n -> new Network(n, problem(() -> networks.select(
                 merchant.getId(), merchant.getAccountMode(), principal.environment(), n)) == null)).toList();

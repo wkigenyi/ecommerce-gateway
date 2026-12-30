@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.accounting.AccountingBookings;
 import com.mobilemoney.gateway.accounting.JournalPostings;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.GlAccount;
@@ -84,8 +85,10 @@ public class ProviderStatements {
     private final JdbcClient jdbc;
     private final JournalPostings journals;
     private final Clock clock;
+    private final BookedPayments booked;
 
-    public ProviderStatements(JdbcClient jdbc, JournalPostings journals, Clock clock) {
+    public ProviderStatements(JdbcClient jdbc, JournalPostings journals, Clock clock, BookedPayments booked) {
+        this.booked = booked;
         this.jdbc = jdbc;
         this.journals = journals;
         this.clock = clock;
@@ -242,7 +245,8 @@ public class ProviderStatements {
                                exists (select 1 from provider_statement_lines x where x.payment_id = p.id) as matched
                         from payments p
                         where p.provider = :provider and p.method = 'MOBILE_MONEY' and p.account_mode = 'AGGREGATOR'
-                          and p.status = 'SUCCESSFUL' and p.environment = 'LIVE' and not p.simulated
+                          and p.status = 'SUCCESSFUL' and
+                        """ + " " + booked.sql("p") + " " + """
                           and (p.provider_transaction_id = :tx
                                or (cast(:ext as varchar) is not null
                                    and (p.id::text = :ext or p.provider_ref = :ext

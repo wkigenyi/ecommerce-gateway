@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.merchant.AccountMode;
-import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.payment.Payment;
 import com.mobilemoney.gateway.payment.PaymentFinalized;
 import com.mobilemoney.gateway.payment.PaymentMethod;
@@ -35,7 +34,7 @@ import com.mobilemoney.gateway.provider.ProviderCode;
  *
  * <p>When a payment succeeds, in the same transaction as the status change, its fee and VAT are fixed from the
  * merchant's plan and stored on the payment (every environment, so TEST payments show what they would cost), and
- * for real money (LIVE, not simulated) an entry is recorded:
+ * for real money (LIVE, not simulated; TEST too on a test installation, {@link BookedPayments}) an entry is recorded:
  * <ul>
  *   <li>AGGREGATOR: the gross amount into the merchant's settlement account, less fee and VAT;</li>
  *   <li>DIRECT: fee and VAT charged to the merchant's billing account (nothing recorded when both are 0).</li>
@@ -88,9 +87,11 @@ public class AccountingEntries {
     private final FeePlans fees;
     private final GatewayProperties props;
     private final Clock clock;
+    private final BookedPayments booked;
 
     public AccountingEntries(JdbcClient jdbc, PaymentRepository payments, FeePlans fees, GatewayProperties props,
-                             Clock clock) {
+                             Clock clock, BookedPayments booked) {
+        this.booked = booked;
         this.jdbc = jdbc;
         this.payments = payments;
         this.fees = fees;
@@ -108,14 +109,14 @@ public class AccountingEntries {
         if (p.getMethod() == PaymentMethod.CARD) {
             FeePlans.Fee fee = fees.cardFeeFor(p.getMerchantId(), p.getAmount());
             p.recordFee(fee.fee(), fee.vat());
-            if (p.getEnvironment() == ApiEnvironment.LIVE && !p.isSimulated()) {
+            if (booked.includes(p)) {
                 record(p, Kind.CARD_PAYMENT, SavingsProduct.MERCHANT_CARD, p.getAmount(), fee, event);
             }
             return;
         }
         FeePlans.Fee fee = fees.feeFor(p.getMerchantId(), p.getAccountMode(), p.getAmount());
         p.recordFee(fee.fee(), fee.vat());
-        if (p.getEnvironment() != ApiEnvironment.LIVE || p.isSimulated()) {
+        if (!booked.includes(p)) {
             return;
         }
         boolean aggregator = p.getAccountMode() == AccountMode.AGGREGATOR;

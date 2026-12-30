@@ -17,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.settings.PlatformSettings;
@@ -96,11 +97,14 @@ public class CheckoutService {
 
     private final WebhookTargets webhookTargets;
 
+    private final BookedPayments booked;
+
     public CheckoutService(CheckoutSessionRepository sessions, PaymentRepository payments,
                            PaymentService paymentService, CardPaymentService cardPayments,
                            PaymentStatusService paymentStatus, MerchantService merchants, MerchantBilling billing,
                            TransactionTemplate tx, GatewayProperties props, Clock clock, PlatformSettings settings,
-                           WebhookTargets webhookTargets) {
+                           WebhookTargets webhookTargets, BookedPayments booked) {
+        this.booked = booked;
         this.webhookTargets = webhookTargets;
         this.settings = settings;
         this.sessions = sessions;
@@ -146,9 +150,10 @@ public class CheckoutService {
             return replay(existing.get(), requestHash);
         }
         // Refuse now what could never be paid, rather than at the payer's first attempt.
-        if (principal.environment() == ApiEnvironment.LIVE) {
+        if (booked.billingApplies(principal.environment())) {
             billing.blockedReason(merchant.getId()).ifPresent(reason -> {
-                throw new ApiException(ErrorCode.BILLING_BLOCKED, "New LIVE payments are blocked: " + reason
+                throw new ApiException(ErrorCode.BILLING_BLOCKED, "New " + principal.environment()
+                        + " payments are blocked: " + reason
                         + ". Pay the amount due to lift the block.");
             });
         }

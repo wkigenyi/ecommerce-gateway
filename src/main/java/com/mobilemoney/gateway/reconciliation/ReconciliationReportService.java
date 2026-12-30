@@ -15,6 +15,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.accounting.AccountingCheckResults;
 import com.mobilemoney.gateway.accounting.CardReconciliation;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
@@ -94,9 +95,13 @@ public class ReconciliationReportService {
     private final CardReconciliation cardReconciliation;
     private final StatementReconciliation statementReconciliation;
 
+    private final BookedPayments booked;
+
     public ReconciliationReportService(JdbcClient jdbc, GatewayProperties props, AccountingCheckResults checks,
                                        Clock clock, PlatformSettings settings, CardReconciliation cardReconciliation,
-                                       StatementReconciliation statementReconciliation) {
+                                       StatementReconciliation statementReconciliation,
+                                       BookedPayments booked) {
+        this.booked = booked;
         this.cardReconciliation = cardReconciliation;
         this.statementReconciliation = statementReconciliation;
         this.settings = settings;
@@ -143,8 +148,8 @@ public class ReconciliationReportService {
                 .query(ReconciliationReportService::issue).list();
 
         List<Issue> missingCredits = jdbc.sql("select " + ISSUE_COLUMNS + ", p.completed_at as at from payments p "
-                        + "where p.status = 'SUCCESSFUL' and p.environment = 'LIVE' "
-                        + "and not p.simulated and p.completed_at >= :from and p.completed_at < :to "
+                        + "where p.status = 'SUCCESSFUL' and " + booked.sql("p") + " "
+                        + "and p.completed_at >= :from and p.completed_at < :to "
                         + "and (p.account_mode = 'AGGREGATOR' or coalesce(p.fee_amount, 0) + coalesce(p.vat_amount, 0) > 0) "
                         + "and not exists (select 1 from accounting_entries e where e.payment_id = p.id) "
                         + "order by p.completed_at limit " + MAX_ISSUES)

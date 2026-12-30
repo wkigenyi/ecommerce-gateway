@@ -58,8 +58,10 @@ public class CardReconciliation {
     private final JdbcClient jdbc;
     private final JournalPostings journals;
     private final Clock clock;
+    private final BookedPayments booked;
 
-    public CardReconciliation(JdbcClient jdbc, JournalPostings journals, Clock clock) {
+    public CardReconciliation(JdbcClient jdbc, JournalPostings journals, Clock clock, BookedPayments booked) {
+        this.booked = booked;
         this.jdbc = jdbc;
         this.journals = journals;
         this.clock = clock;
@@ -78,14 +80,17 @@ public class CardReconciliation {
                                p.amount as payment_amount,
                                case when l.payment_id is null then 'NO_SUCH_PAYMENT'
                                     when p.status <> 'SUCCESSFUL' then 'NOT_SUCCESSFUL'
-                                    when p.environment <> 'LIVE' or p.simulated then 'NOT_LIVE'
+                                    when not
+                        """ + " " + booked.sql("p") + " " + """
+                                         then 'NOT_LIVE'
                                     when p.amount <> l.amount then 'AMOUNT_DIFFERS'
                                     else 'SETTLED_TWICE' end as problem
                         from card_settlement_lines l
                         join card_settlements s on s.id = l.settlement_id
                         left join payments p on p.id = l.payment_id
-                        where l.payment_id is null or p.status <> 'SUCCESSFUL' or p.environment <> 'LIVE'
-                           or p.simulated or p.amount <> l.amount
+                        where l.payment_id is null or p.status <> 'SUCCESSFUL' or not
+                        """ + " " + booked.sql("p") + " " + """
+                           or p.amount <> l.amount
                            or (select count(*) from card_settlement_lines o where o.payment_id = l.payment_id) > 1
                         order by s.settled_on desc, l.id limit
                         """ + " " + MAX_LISTED)
@@ -99,8 +104,9 @@ public class CardReconciliation {
     private List<Unsettled> unsettled(Instant completedBefore) {
         return jdbc.sql("""
                         select p.id, p.merchant_id, p.provider_ref, p.amount, p.completed_at from payments p
-                        where p.method = 'CARD' and p.status = 'SUCCESSFUL' and p.environment = 'LIVE'
-                          and not p.simulated and p.completed_at < :before
+                        where p.method = 'CARD' and p.status = 'SUCCESSFUL' and
+                        """ + " " + booked.sql("p") + " " + """
+                          and p.completed_at < :before
                           and not exists (select 1 from card_settlement_lines l where l.payment_id = p.id)
                         order by p.completed_at limit
                         """ + " " + MAX_LISTED)

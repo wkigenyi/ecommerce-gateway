@@ -102,6 +102,24 @@ Edit `.env`, then run `docker compose up -d --wait`.
   Until the required ones are there, payments work and bookings queue; they go out by themselves afterwards.
 - Until Fineract is connected, payments work but nothing is booked and there are no balances to pay out.
 
+### Trying everything before go-live
+
+By default TEST payments stay out of the books, so merchants see no statements or balances for them. On a test
+installation, set `BOOK_TEST_PAYMENTS=true` in `.env` and run `docker compose up -d --wait`. TEST payments, those
+already made included, then count like LIVE ones:
+
+- **Statement and balance:** at once.
+- **Fineract:** after midnight (Kampala), one booking per merchant, provider and day.
+- **Payouts:** from what Fineract has, so the day after the payment. Minimum `PAYOUT_MINIMUM` (UGX 50,000); a second
+  admin approves the batch unless `PAYOUT_SECOND_APPROVER=false`. Pay nobody: the money is not real.
+- **Card money:** released to the settlement balance after the holdback (2 days), less a 10% reserve.
+- **Invoices for direct merchants:** on the 1st, for the month before.
+
+The gateway refuses to start with it once a provider that moves real money is configured.
+
+**Go live on a new installation, or at least a new gateway database and new books.** The gateway's own database holds
+the test balances too; a new Fineract alone does not clear them.
+
 ## Running it
 
 From the `deploy` folder:

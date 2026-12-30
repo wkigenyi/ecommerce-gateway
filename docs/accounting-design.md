@@ -415,7 +415,8 @@ Write-offs of uncollectable card receivables use 5900, like direct merchant fees
 - Flutterwave's default is for the payer to bear its charge. We switch that off on our account: the payer pays the
   merchant's price, and the merchant pays our card fee.
 - The card fee is computed and stored on the payment when it succeeds (`payments.fee_amount`, `vat_amount`), in
-  every environment, like mobile money; only LIVE payments get an entry.
+  every environment, like mobile money; only LIVE payments get an entry (TEST ones too with `BOOK_TEST_PAYMENTS`,
+  on test installations: README, Balances and statements).
 
 ### 10.6 What gets posted
 

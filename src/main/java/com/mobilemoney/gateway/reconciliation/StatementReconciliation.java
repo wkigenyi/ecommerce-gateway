@@ -9,6 +9,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
+
 /**
  * Provider statements against the gateway (docs/accounting-design.md section 7, legs 1 and 3), live, for the
  * reconciliation report:
@@ -42,8 +44,10 @@ public class StatementReconciliation {
     }
 
     private final JdbcClient jdbc;
+    private final BookedPayments booked;
 
-    public StatementReconciliation(JdbcClient jdbc) {
+    public StatementReconciliation(JdbcClient jdbc, BookedPayments booked) {
+        this.booked = booked;
         this.jdbc = jdbc;
     }
 
@@ -72,7 +76,8 @@ public class StatementReconciliation {
         return jdbc.sql("""
                         select p.id, p.merchant_id, p.provider, p.amount, p.completed_at from payments p
                         where p.method = 'MOBILE_MONEY' and p.account_mode = 'AGGREGATOR' and p.status = 'SUCCESSFUL'
-                          and p.environment = 'LIVE' and not p.simulated
+                          and
+                        """ + " " + booked.sql("p") + " " + """
                           and exists (select 1 from provider_statements s
                                       where s.provider = p.provider
                                         and (p.completed_at at time zone 'Africa/Kampala')::date

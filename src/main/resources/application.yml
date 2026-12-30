@@ -179,6 +179,10 @@ gateway:
     # The accountant creates the ledger accounts; the gateway lists them under Settings > Fineract and waits.
     # true (the dev profile) creates the missing ones instead.
     create-gl-accounts: ${FINERACT_CREATE_GL_ACCOUNTS:false}
+  accounting:
+    # Test installations only: books TEST payments like LIVE ones, so balances, statements, invoices, payouts and
+    # Fineract can be tried before go-live. Refused at start-up with a provider that moves real money.
+    book-test-payments: ${BOOK_TEST_PAYMENTS:false}
   billing:
     # VAT on fees in basis points: 0 until VAT-registered, then 1800 (18%).
     vat-rate-bps: ${VAT_RATE_BPS:0}

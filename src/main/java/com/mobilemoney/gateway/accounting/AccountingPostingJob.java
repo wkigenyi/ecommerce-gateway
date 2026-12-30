@@ -260,8 +260,8 @@ public class AccountingPostingJob {
         return switch (b.provider()) {
             case MTN -> PaymentChannel.MTN_COLLECTION;
             case AIRTEL -> PaymentChannel.AIRTEL_COLLECTION;
-            case FLUTTERWAVE -> PaymentChannel.FLUTTERWAVE_CARD;
-            default -> throw new IllegalStateException("No Fineract payment type for provider " + b.provider());
+            // MOCK: simulated card payments, booked on a test installation (simulated MTN and Airtel keep their name).
+            case FLUTTERWAVE, MOCK -> PaymentChannel.FLUTTERWAVE_CARD;
         };
     }
 

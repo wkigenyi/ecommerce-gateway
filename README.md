@@ -321,7 +321,15 @@ Admin:
 
 Apache Fineract is the books (docs/accounting-design.md). Each successful **LIVE** payment is recorded as an
 accounting entry in the same transaction as its status change, with its fee, and booked in Fineract once its day
-is over (one booking per merchant account, provider and day). TEST payments are never booked.
+is over (one booking per merchant account, provider and day). TEST payments are never booked, except on a
+test installation:
+
+**`BOOK_TEST_PAYMENTS=true`** (test installations only) books TEST and simulated payments like LIVE ones, so
+balances, statements, invoices and their blocking, card money, refunds, payouts, reconciliation and Fineract can all
+be tried before go-live. TEST payments made before it was turned on are entered at the next start, except card
+payments already refunded or disputed. The gateway refuses to start with it while a provider that moves real money
+is configured (MTN outside the sandbox, Airtel outside `openapiuat`, a live Flutterwave key). Turning it off does not
+take test money out of the balances: **go live with a new gateway database and new books**.
 
 A balance is the last balance read from the merchant's Fineract account (`booked`, as of `asOf`; read after every
 booking and every 10 minutes) plus the payments not in that figure yet (`pending`). Aggregator merchants have a
@@ -554,7 +562,8 @@ Labels never contain merchant ids, references or phone numbers.
 - `LOG_FORMAT=ecs`, `METRICS_SCRAPE_TOKEN` set, and alerts on the metrics above.
 - Postgres backups. `payment_events` and `webhook_outbox` grow steadily, so plan retention.
 - Provider production credentials, `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX`,
-  `MOCK_PROVIDER_ENABLED=false`.
+  `MOCK_PROVIDER_ENABLED=false`, `BOOK_TEST_PAYMENTS=false`, on a new gateway database: one that booked TEST
+  payments has test money in its balances.
 
 ## Configuration
 

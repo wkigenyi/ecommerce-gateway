@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.billing.MerchantBilling;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.settings.PlatformSettings;
@@ -78,11 +79,14 @@ public class PaymentService {
 
     private final WebhookTargets webhookTargets;
 
+    private final BookedPayments booked;
+
     public PaymentService(PaymentRepository payments, MerchantService merchants, NetworkRouter router,
                           ProviderSelector selector, PaymentStatusService status, PaymentEventRecorder events,
                           TransactionTemplate tx, GatewayProperties props, Clock clock, GatewayMetrics metrics,
                           MerchantBilling billing, PlatformSettings settings,
-                          WebhookTargets webhookTargets) {
+                          WebhookTargets webhookTargets, BookedPayments booked) {
+        this.booked = booked;
         this.webhookTargets = webhookTargets;
         this.billing = billing;
         this.settings = settings;
@@ -128,9 +132,10 @@ public class PaymentService {
         }
 
         // 1b. A merchant behind on its bills cannot start LIVE payments (replays above still answer).
-        if (principal.environment() == ApiEnvironment.LIVE) {
+        if (booked.billingApplies(principal.environment())) {
             billing.blockedReason(merchant.getId()).ifPresent(reason -> {
-                throw new ApiException(ErrorCode.BILLING_BLOCKED, "New LIVE payments are blocked: " + reason
+                throw new ApiException(ErrorCode.BILLING_BLOCKED, "New " + principal.environment()
+                        + " payments are blocked: " + reason
                         + ". Pay the amount due to lift the block.");
             });
         }

@@ -3,6 +3,7 @@ package com.mobilemoney.gateway.ui.api;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mobilemoney.gateway.accounting.BookedPayments;
 import com.mobilemoney.gateway.common.config.GatewayProperties;
 import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.settings.PlatformSettings;
@@ -15,8 +16,11 @@ class UiPlatformController {
     private final GatewayProperties props;
     private final PlatformSettings settings;
     private final CardProcessorRegistry cardProcessors;
+    private final BookedPayments booked;
 
-    UiPlatformController(GatewayProperties props, PlatformSettings settings, CardProcessorRegistry cardProcessors) {
+    UiPlatformController(GatewayProperties props, PlatformSettings settings, CardProcessorRegistry cardProcessors,
+                         BookedPayments booked) {
+        this.booked = booked;
         this.props = props;
         this.settings = settings;
         this.cardProcessors = cardProcessors;
@@ -31,7 +35,8 @@ class UiPlatformController {
                 settings.paymentMinAmount(), settings.paymentMaxAmount(),
                 settings.cardMinAmount(), settings.cardMaxAmount(),
                 cardProcessors.mock().isPresent() || cardProcessors.real().isPresent(),
-                cardProcessors.real().flatMap(p -> p.platformCredentials(ApiEnvironment.LIVE)).isPresent());
+                cardProcessors.real().flatMap(p -> p.platformCredentials(ApiEnvironment.LIVE)).isPresent(),
+                booked.testPayments());
     }
 
     /**
@@ -42,8 +47,9 @@ class UiPlatformController {
      * {@code liveCardsAvailable}: whether it takes LIVE card payments, that is, Flutterwave is on with its LIVE
      * secret key and webhook hash. When false, card is offered on TEST keys only, and a LIVE request for it is
      * refused with {@code CARD_PAYMENTS_TEST_ONLY}.
+     * {@code testPaymentsBooked}: a test installation, where TEST payments count in balances, statements and payouts.
      */
     record PlatformDefaults(int merchantApiPerMinute, String currency, long minAmount, long maxAmount,
                             long cardMinAmount, long cardMaxAmount, boolean cardsAvailable,
-                            boolean liveCardsAvailable) {}
+                            boolean liveCardsAvailable, boolean testPaymentsBooked) {}
 }
