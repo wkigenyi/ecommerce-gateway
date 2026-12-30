@@ -93,6 +93,21 @@ class MtnMomoProviderTest {
     }
 
     @Test
+    void messagesCarryNoPunctuation() {
+        // MTN's firewall refuses the request otherwise.
+        assertThat(MtnMomoProvider.messageText("Order #12 - Tea & milk (2)", "Payment")).isEqualTo("Order 12 Tea milk 2");
+        assertThat(MtnMomoProvider.messageText("Café <b>'x'</b>\n", "Payment")).isEqualTo("Cafe b x b");
+        assertThat(MtnMomoProvider.messageText(" #-& ", "Payment")).isEqualTo("Payment");
+        assertThat(MtnMomoProvider.messageText(null, "Payment")).isEqualTo("Payment");
+        assertThat(MtnMomoProvider.messageText("a".repeat(200), "Payment")).hasSize(160);
+
+        mtn.stubFor(post("/collection/v1_0/requesttopay").willReturn(aResponse().withStatus(202)));
+        provider.requestToPay(request("Order #12 (2)"), CREDS);
+        mtn.verify(postRequestedFor(urlEqualTo("/collection/v1_0/requesttopay")).withRequestBody(equalToJson(
+                "{\"payerMessage\":\"Order 12 2\",\"payeeNote\":\"Order 12 2\"}", true, true)));
+    }
+
+    @Test
     void tokenIsCachedAcrossCalls() {
         mtn.stubFor(post("/collection/v1_0/requesttopay").willReturn(aResponse().withStatus(202)));
         provider.requestToPay(request(null), CREDS);

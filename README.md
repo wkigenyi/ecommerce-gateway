@@ -264,6 +264,8 @@ set `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX` and the production ba
   charge); a status check resolves it. A 4xx, or credentials MTN rejects, fails the payment immediately.
 - Failure reasons are mapped to readable text (for example `NOT_ENOUGH_FUNDS` becomes "Insufficient balance");
   the raw MTN status, such as `FAILED/NOT_ENOUGH_FUNDS`, is kept on the payment.
+- The description is sent to MTN as letters, digits and spaces only, because MTN's firewall refuses requests with some
+  punctuation. The payment itself keeps the original text.
 
 ## Airtel Money
 

@@ -1,6 +1,7 @@
 package com.mobilemoney.gateway.provider.mtn;
 
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -113,8 +114,8 @@ public class MtnMomoProvider implements PaymentProvider {
         body.put("currency", config.currency());
         body.put("externalId", req.paymentId().toString());
         body.put("payer", Map.of("partyIdType", "MSISDN", "partyId", req.msisdn().value()));
-        body.put("payerMessage", truncate(req.description() == null ? "Payment" : req.description()));
-        body.put("payeeNote", truncate(req.description() == null ? req.paymentId().toString() : req.description()));
+        body.put("payerMessage", messageText(req.description(), "Payment"));
+        body.put("payeeNote", messageText(req.description(), req.paymentId().toString()));
         String payload = json.writeValueAsString(body);
 
         ProviderHttp.Response r;
@@ -285,7 +286,17 @@ public class MtnMomoProvider implements PaymentProvider {
         throw new IllegalArgumentException("MTN adapter needs MTN credentials, got " + credentials);
     }
 
-    private static String truncate(String s) {
-        return s.length() <= MAX_MESSAGE_LENGTH ? s : s.substring(0, MAX_MESSAGE_LENGTH);
+    /**
+     * Text MTN shows with a payment: letters, digits and single spaces only. The firewall in front of MTN's API
+     * refuses the whole request for some punctuation, with an HTML page ("Order #12 - Tea & milk (2)"
+     * was refused by the sandbox on Dec 30, 2026).
+     */
+    static String messageText(String text, String fallback) {
+        String s = text == null ? "" : Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
+                .replaceAll("[^A-Za-z0-9]+", " ").strip();
+        if (s.isEmpty()) {
+            return fallback;
+        }
+        return s.length() <= MAX_MESSAGE_LENGTH ? s : s.substring(0, MAX_MESSAGE_LENGTH).strip();
     }
 }

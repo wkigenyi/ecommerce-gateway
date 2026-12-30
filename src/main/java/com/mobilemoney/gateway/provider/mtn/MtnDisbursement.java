@@ -44,7 +44,6 @@ import com.mobilemoney.gateway.provider.ProviderResult;
 public class MtnDisbursement {
 
     private static final Logger log = LoggerFactory.getLogger(MtnDisbursement.class);
-    private static final int MAX_NOTE = 160;
 
     private final GatewayProperties.Mtn mtn;
     private final GatewayProperties.MtnDisbursement config;
@@ -87,7 +86,7 @@ public class MtnDisbursement {
         body.put("currency", mtn.currency());
         body.put("externalId", externalId);
         body.put("payee", Map.of("partyIdType", "MSISDN", "partyId", msisdn));
-        String n = note == null ? "Payout" : note.length() > MAX_NOTE ? note.substring(0, MAX_NOTE) : note;
+        String n = MtnMomoProvider.messageText(note, "Payout");
         body.put("payerMessage", n);
         body.put("payeeNote", n);
         String payload = json.writeValueAsString(body);
