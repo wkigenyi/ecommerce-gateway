@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import jakarta.persistence.criteria.Predicate;
 
@@ -26,9 +25,8 @@ import com.mobilemoney.gateway.common.id.Ids;
 @Service
 public class MerchantService {
 
-    private static final Pattern CODE = Pattern.compile("^[a-z0-9][a-z0-9-]{2,63}$");
-
     private final MerchantRepository merchants;
+    private final MerchantCodes codes;
     private final SecretCipher cipher;
     private final ApiKeyService apiKeys;
     private final MerchantNotices notices;
@@ -36,10 +34,11 @@ public class MerchantService {
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
-    public MerchantService(MerchantRepository merchants, SecretCipher cipher, ApiKeyService apiKeys,
-                           MerchantNotices notices, WebhookTargets webhookTargets, Clock clock,
+    public MerchantService(MerchantRepository merchants, MerchantCodes codes, SecretCipher cipher,
+                           ApiKeyService apiKeys, MerchantNotices notices, WebhookTargets webhookTargets, Clock clock,
                            ApplicationEventPublisher events) {
         this.merchants = merchants;
+        this.codes = codes;
         this.cipher = cipher;
         this.apiKeys = apiKeys;
         this.notices = notices;
@@ -48,7 +47,10 @@ public class MerchantService {
         this.events = events;
     }
 
-    /** {@code contactEmail} and {@code contactPhone} are required. */
+    /**
+     * {@code contactEmail} and {@code contactPhone} are required. Without a {@code code} one is made from the name
+     * ({@link MerchantCodes}); a given one is never changed, only refused when it is taken.
+     */
     public record CreateCommand(String code, String name, String contactEmail, String contactPhone,
                                 AccountMode accountMode, String webhookUrl, Long maxAmount) {}
 
@@ -84,8 +86,10 @@ public class MerchantService {
     /** New merchants start in test mode: they get a TEST key, and LIVE keys only after {@link #approveLive}. */
     @Transactional
     public Created create(CreateCommand cmd) {
-        String code = cmd.code() == null ? "" : cmd.code().trim().toLowerCase();
-        if (!CODE.matcher(code).matches()) {
+        codes.lock();
+        String given = MerchantCodes.normalize(cmd.code());
+        String code = given.isEmpty() ? codes.freeFor(cmd.name()) : given;
+        if (!MerchantCodes.isValid(code)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED,
                     "Merchant code must be 3-64 chars of lowercase letters, digits and '-'");
         }

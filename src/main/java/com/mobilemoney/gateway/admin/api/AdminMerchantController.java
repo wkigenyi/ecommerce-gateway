@@ -32,8 +32,11 @@ import com.mobilemoney.gateway.admin.api.AdminDtos.MerchantResponse;
 import com.mobilemoney.gateway.admin.api.AdminDtos.UpdateMerchantRequest;
 import com.mobilemoney.gateway.admin.api.AdminDtos.WebhookSecretResponse;
 import com.mobilemoney.gateway.common.web.PageResponse;
+import com.mobilemoney.gateway.common.error.ApiException;
+import com.mobilemoney.gateway.common.error.ErrorCode;
 import com.mobilemoney.gateway.merchant.AccountMode;
 import com.mobilemoney.gateway.merchant.ApiKeyService;
+import com.mobilemoney.gateway.merchant.MerchantCodes;
 import com.mobilemoney.gateway.merchant.MerchantService;
 import com.mobilemoney.gateway.merchant.MerchantStatus;
 import com.mobilemoney.gateway.merchant.ProviderCredentialService;
@@ -48,11 +51,14 @@ import com.mobilemoney.gateway.provider.ProviderCode;
 class AdminMerchantController {
 
     private final MerchantService merchants;
+    private final MerchantCodes codes;
     private final ApiKeyService apiKeys;
     private final ProviderCredentialService credentials;
 
-    AdminMerchantController(MerchantService merchants, ApiKeyService apiKeys, ProviderCredentialService credentials) {
+    AdminMerchantController(MerchantService merchants, MerchantCodes codes, ApiKeyService apiKeys,
+                            ProviderCredentialService credentials) {
         this.merchants = merchants;
+        this.codes = codes;
         this.apiKeys = apiKeys;
         this.credentials = credentials;
     }
@@ -78,6 +84,21 @@ class AdminMerchantController {
         var pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 200), Sort.by("createdAt").descending());
         var filter = new MerchantService.ListFilter(q, status, accountMode, live, contactMissing);
         return PageResponse.of(merchants.list(filter, pageable), MerchantResponse::of);
+    }
+
+    /** A free code for a new merchant's name, and merchants that may be the same business. Reserves nothing. */
+    @GetMapping("/code-suggestion")
+    MerchantCodes.Suggestion suggestCode(@RequestParam String name) {
+        if (name.isBlank() || name.length() > 255) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "name must be 1-255 characters");
+        }
+        return codes.suggest(name);
+    }
+
+    /** Whether a code someone typed can be used. */
+    @GetMapping("/code-check")
+    MerchantCodes.Availability checkCode(@RequestParam String code) {
+        return codes.check(code);
     }
 
     @GetMapping("/{id}")

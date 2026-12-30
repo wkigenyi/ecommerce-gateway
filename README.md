@@ -50,6 +50,7 @@ processes, `./gradlew test -PtestForks=4`
 
 ```bash
 # 1. Create merchant -> returns webhookSecret and its first key, a TEST key (testKey.key), ONCE
+#    Without "code" the gateway makes a free one from the name (GET .../code-suggestion?name=, .../code-check?code=)
 curl -u admin:admin123 -H 'Content-Type: application/json' \
   -d '{"code":"demo-shop","name":"Demo Shop","contactEmail":"owner@demo.example","contactPhone":"0772123456",
        "accountMode":"AGGREGATOR","webhookUrl":"http://localhost:8081/"}' \

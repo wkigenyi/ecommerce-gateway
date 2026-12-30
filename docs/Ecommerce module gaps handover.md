@@ -201,7 +201,7 @@ These come from the accounting design (section 8.1), not from the specification.
 
 The repositories already have a working handover convention. Use it, so each gap becomes a brief a developer can pick up.
 
-- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0033). The console records each brief it has applied in `docs/backend-handoff-done.md`.
+- **Gateway to console:** a backend change that needs screens is written up as a numbered brief in the gateway's `docs/ui-handoff/` (the next is 0034). The console records each brief it has applied in `docs/backend-handoff-done.md`.
 - **Storefront to gateway:** a feature the storefront needs is requested in the gateway's `docs/merchant-requests/` (the next is 0004), and the gateway replies there. Refunds (gap 6) should start this way.
 - **Design before build for anything touching money:** cards (gap 1), payouts (gap 3) and statements (gap 4) change the books, so extend `docs/accounting-design.md` before building. The accountant reviews it with the chart of accounts before go-live (Q1).
 

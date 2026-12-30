@@ -26,7 +26,8 @@ public final class AdminDtos {
     private AdminDtos() {}
 
     public record CreateMerchantRequest(
-            @NotBlank @Size(max = 64) String code,
+            /* Made from the name when absent or empty. */
+            @Size(max = 64) String code,
             @NotBlank @Size(max = 255) String name,
             @NotBlank @Size(max = 254) String contactEmail,
             /* A Ugandan mobile number. */
