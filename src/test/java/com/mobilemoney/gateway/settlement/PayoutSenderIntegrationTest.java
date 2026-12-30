@@ -87,6 +87,7 @@ class PayoutSenderIntegrationTest extends IntegrationTest {
                 + "where id = ?::uuid", line);
         assertThat(l).containsEntry("send_status", "QUEUED").containsEntry("fee", 500L);
         String ref = (String) l.get("ref");
+        assertThat(UUID.fromString(ref).version()).isEqualTo(4); // MTN takes no other version
 
         mtn.stubFor(post(urlEqualTo("/disbursement/v1_0/transfer")).willReturn(aResponse().withStatus(202)));
         sender.runOnce();

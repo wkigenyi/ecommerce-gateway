@@ -370,7 +370,8 @@ public class SettlementBatches {
                         + "where id = :id")
                 .param("by", by).param("now", Timestamp.from(clock.instant())).param("id", batchId).update();
         if (disbursement.getIfAvailable() != null) {
-            // The gateway sends these itself (PayoutSender); the reference is fixed now, before any send.
+            // The gateway sends these itself (PayoutSender); the reference is fixed now, before any send. Version 4:
+            // MTN answers 400 to any other UUID version.
             for (Line l : lines) {
                 if (l.method() == PayoutSettings.Method.MTN_WALLET) {
                     jdbc.sql("""
@@ -378,7 +379,7 @@ public class SettlementBatches {
                                                             next_send_at = :now
                                     where id = :id
                                     """)
-                            .param("ref", Ids.newId()).param("now", Timestamp.from(clock.instant()))
+                            .param("ref", UUID.randomUUID()).param("now", Timestamp.from(clock.instant()))
                             .param("id", l.id()).update();
                 }
             }

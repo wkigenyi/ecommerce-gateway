@@ -150,7 +150,8 @@ public class Payment {
         p.provider = n.provider();
         p.simulated = n.simulated();
         // Our own unique reference, known before calling the provider (MTN X-Reference-Id / Airtel transaction id).
-        p.providerRef = Ids.newId().toString();
+        // Version 4, not Ids.newId(): MTN answers 400 to any other UUID version.
+        p.providerRef = UUID.randomUUID().toString();
         p.status = PaymentStatus.CREATED;
         p.amount = n.amount();
         p.currency = n.currency();

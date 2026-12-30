@@ -95,6 +95,7 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
         assertThat(rtp.getHeader("X-Callback-Url")).isEqualTo("https://gw.example.com/callbacks/mtn");
         assertThat(rtp.getHeader("Ocp-Apim-Subscription-Key")).isEqualTo("platform-sub");
         String ref = rtp.getHeader("X-Reference-Id");
+        assertThat(UUID.fromString(ref).version()).isEqualTo(4); // MTN takes no other version
         assertThat(parse(rtp.getBodyAsString()).at("/externalId").asString()).isEqualTo(paymentId);
 
         // The customer approves; MTN calls back. The callback body itself is not trusted:
