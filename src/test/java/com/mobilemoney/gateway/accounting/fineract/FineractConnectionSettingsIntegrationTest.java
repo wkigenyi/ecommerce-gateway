@@ -127,6 +127,83 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
         }
     }
 
+    // --- how Fineract is configured (warnings only) ---
+
+    private void stubConfiguration(String permissions, String held, String settingsOn) {
+        String api = "/fineract-provider/api/v1";
+        books.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo(api + "/authentication"))
+                .willReturn(okJson("{\"authenticated\":true,\"permissions\":[" + quoted(permissions)
+                        + "],\"isTwoFactorAuthenticationRequired\":false}")));
+        books.stubFor(get(urlEqualTo(api + "/permissions?makerCheckerable=true")).willReturn(okJson(
+                java.util.stream.Stream.concat(FineractReadiness.WRITES.stream(),
+                                java.util.stream.Stream.of("SUBMIT_CLIENT"))
+                        .map(p -> "{\"code\":\"" + p + "\",\"selected\":" + held.contains(p) + "}")
+                        .collect(Collectors.joining(",", "[", "]")))));
+        books.stubFor(get(urlEqualTo(api + "/configurations")).willReturn(okJson("{\"globalConfiguration\":["
+                + "{\"name\":\"structured-gl-code-length\",\"enabled\":true,\"value\":6},"
+                + java.util.stream.Stream.of("maker-checker", "require-prohibited-industry-approval",
+                                "enable-require-department-on-manual-journal-pl-lines", "enforce-structured-gl-codes")
+                        .map(s -> "{\"name\":\"" + s + "\",\"enabled\":" + settingsOn.contains(s) + ",\"value\":0}")
+                        .collect(Collectors.joining(",")) + "]}")));
+    }
+
+    private static String quoted(String names) {
+        return Arrays.stream(names.split(" ")).map(n -> "\"" + n + "\"").collect(Collectors.joining(","));
+    }
+
+    private JsonNode passedReport() throws Exception {
+        return parse(test(candidate("right")).andExpect(jsonPath("$.passed").value(true))
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void aFineractConfiguredForTheGatewayHasNoWarnings() throws Exception {
+        // Maker-checker on, but only for something the gateway does not do.
+        stubConfiguration("ALL_FUNCTIONS", "", "maker-checker");
+        JsonNode report = passedReport();
+        for (String item : List.of("PERMISSIONS", "APPROVALS", "SETTINGS")) {
+            assertThat(statusOf(report, item)).as(item).isEqualTo("OK");
+        }
+    }
+
+    @Test
+    void warnsAboutMissingPermissionsHeldRequestsAndBlockingSettings() throws Exception {
+        stubConfiguration("ALL_FUNCTIONS_READ CREATE_CLIENT ACTIVATE_CLIENT", "DEPOSIT_SAVINGSACCOUNT CREATE_CLIENT",
+                "maker-checker require-prohibited-industry-approval enforce-structured-gl-codes");
+        JsonNode report = passedReport();
+
+        assertThat(statusOf(report, "PERMISSIONS")).isEqualTo("WARN");
+        assertThat(messageOf(report, "PERMISSIONS")).contains("DEPOSIT_SAVINGSACCOUNT", "SUBMIT_CLIENT")
+                .doesNotContain("READ_", "ACTIVATE_CLIENT");
+        assertThat(statusOf(report, "APPROVALS")).isEqualTo("WARN");
+        assertThat(messageOf(report, "APPROVALS")).contains("CREATE_CLIENT, DEPOSIT_SAVINGSACCOUNT.");
+        assertThat(statusOf(report, "SETTINGS")).isEqualTo("WARN");
+        assertThat(messageOf(report, "SETTINGS")).contains("require-prohibited-industry-approval",
+                "enforce-structured-gl-codes").doesNotContain("require-department");
+    }
+
+    /** As Micropay's Fineract answers a user without BYPASS_TWOFACTOR: a bare 403 to everything but signing in. */
+    @Test
+    void saysWhenFineractWantsASecondSignInStep() throws Exception {
+        stubChart(403, "{\"status\":403,\"error\":\"Forbidden\",\"path\":\"/fineract-provider/api/v1/glaccounts\"}");
+        books.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+                urlEqualTo("/fineract-provider/api/v1/authentication")).willReturn(okJson(
+                "{\"authenticated\":true,\"permissions\":[],\"isTwoFactorAuthenticationRequired\":true}")));
+
+        JsonNode report = parse(test(candidate("right")).andExpect(jsonPath("$.passed").value(false))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(messageOf(report, "SIGN_IN")).contains("BYPASS_TWOFACTOR");
+    }
+
+    @Test
+    void whatCannotBeReadIsAWarningNotAFailure() throws Exception {
+        JsonNode report = passedReport();
+        for (String item : List.of("PERMISSIONS", "APPROVALS", "SETTINGS")) {
+            assertThat(statusOf(report, item)).as(item).isEqualTo("WARN");
+            assertThat(messageOf(report, item)).contains("Couldn't");
+        }
+    }
+
     /** 1100 fine under another name, 1110 an expense, 1200 without manual entries, 1210 likewise (allowed: the
      *  gateway sends it no journal entries), 1900 disabled, 2100 a header; the rest missing. */
     private static final String MIXED_CHART = "["

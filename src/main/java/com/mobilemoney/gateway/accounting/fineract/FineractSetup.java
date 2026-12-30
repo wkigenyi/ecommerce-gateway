@@ -1,5 +1,7 @@
 package com.mobilemoney.gateway.accounting.fineract;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -22,10 +24,13 @@ import org.springframework.scheduling.annotation.Scheduled;
 public class FineractSetup {
 
     private static final Logger log = LoggerFactory.getLogger(FineractSetup.class);
+    private static final Duration WAIT_FOR_APPROVAL = Duration.ofHours(1);
 
     private final FineractBootstrap bootstrap;
     private final AtomicReference<FineractCatalog> catalog = new AtomicReference<>();
     private volatile String lastError;
+    /** Set while Fineract holds a set-up request for a second approver: every new try would ask them again. */
+    private volatile Instant heldUntil = Instant.MIN;
 
     public FineractSetup(FineractBootstrap bootstrap, MeterRegistry meters) {
         this.bootstrap = bootstrap;
@@ -36,7 +41,7 @@ public class FineractSetup {
 
     @Scheduled(fixedDelayString = "${gateway.fineract.setup-retry-interval:60s}", initialDelayString = "2s")
     public void ensureSetUp() {
-        if (catalog.get() != null) {
+        if (catalog.get() != null || Instant.now().isBefore(heldUntil)) {
             return;
         }
         try {
@@ -52,6 +57,12 @@ public class FineractSetup {
         } catch (FineractBootstrap.SetupConflict e) {
             lastError = e.getMessage();
             log.error("Fineract set-up conflicts with existing configuration; fix it in Fineract: {}", e.getMessage());
+        } catch (FineractException e) {
+            if (e.held()) {
+                heldUntil = Instant.now().plus(WAIT_FOR_APPROVAL);
+            }
+            lastError = e.getMessage() + (e.held() ? ". The gateway tries again within the hour" : "");
+            log.warn("Fineract set-up failed, will retry: {}", lastError);
         } catch (RuntimeException e) {
             lastError = e.getMessage();
             log.warn("Fineract set-up failed, will retry: {}", e.getMessage());
@@ -66,6 +77,7 @@ public class FineractSetup {
     public void reset() {
         catalog.set(null);
         lastError = null;
+        heldUntil = Instant.MIN;
         Thread.ofVirtual().name("fineract-setup").start(this::ensureSetUp);
     }
 

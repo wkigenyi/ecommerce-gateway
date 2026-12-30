@@ -91,19 +91,20 @@ public class MerchantAccountsJob {
                     merchant.getCode());
             return true;
         } catch (FineractException e) {
-            failed(row, e.getMessage(), e.retryable());
+            failed(row, e.getMessage(), e.retryable(), e.held());
         } catch (FineractAccountOpener.AccountUnusable e) {
-            failed(row, e.getMessage(), false);
+            failed(row, e.getMessage(), false, false);
         } catch (RuntimeException e) {
-            failed(row, ProviderHttp.rootMessage(e), false);
+            failed(row, ProviderHttp.rootMessage(e), false, false);
         }
         return false;
     }
 
-    private void failed(MerchantAccounts.Row row, String error, boolean retryable) {
+    /** {@code held}: a person approves it in Fineract, then retries; repeating it here would only ask again. */
+    private void failed(MerchantAccounts.Row row, String error, boolean retryable, boolean held) {
         int attempt = row.attempts() + 1;
         Instant next = null;
-        if (retryable || attempt < MAX_REFUSED_ATTEMPTS) {
+        if (retryable || (!held && attempt < MAX_REFUSED_ATTEMPTS)) {
             next = clock.instant().plus(BACKOFF.get(Math.min(attempt, BACKOFF.size()) - 1));
         }
         accounts.markAttemptFailed(row.id(), error, next);

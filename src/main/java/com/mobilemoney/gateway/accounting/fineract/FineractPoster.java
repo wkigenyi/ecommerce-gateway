@@ -30,6 +30,14 @@ public class FineractPoster {
     private static final Logger log = LoggerFactory.getLogger(FineractPoster.class);
     /** Fineract's unique constraint on savings transaction external ids. */
     private static final String DUPLICATE_EXTERNAL_ID = "uk_m_sat_external_id";
+    /**
+     * What Fineract answers when maker-checker holds a request of a batch (seen on Micropay's Fineract 1.17): not
+     * that it is held, but a lock conflict, or a broken reference when the held request is one a later request
+     * refers to. The batch rolls back with the held request in it, so there is nothing to approve. A real lock
+     * conflict looks the same, so these are retried as any refusal is, and the message names both causes.
+     */
+    private static final List<String> MAYBE_HELD = List.of("error.msg.platform.service.lock.conflict",
+            "error.msg.invalid.json.path");
 
     /**
      * What to book. {@code deposit} 0 books fees only; {@code channel} is then unused. With {@code withdrawal} the
@@ -44,6 +52,8 @@ public class FineractPoster {
     }
 
     static final int MAX_KEY = 42;
+    private static final String TURN_OFF = "Turn maker-checker off in Fineract for savings deposits, withdrawals and "
+            + "charges, then retry";
 
     private final FineractClient fineract;
 
@@ -87,9 +97,17 @@ public class FineractPoster {
         List<BatchResponse> responses = fineract.batch(requests);
         for (BatchResponse r : responses) {
             if (r.ok()) {
+                if (FineractClient.held(r.body())) {
+                    throw FineractException.held("Fineract is holding booking " + b.key() + " for a second approver. "
+                            + TURN_OFF, r.status(), r.body().toString());
+                }
                 continue;
             }
             String message = FineractClient.errorMessage(r.body());
+            if (r.body() != null && MAYBE_HELD.contains(r.body().path("userMessageGlobalisationCode").asString(""))) {
+                message = message.replaceAll("\\.$", "") + ". If this repeats, Fineract is probably holding bookings "
+                        + "for a second approver, which can't be approved there. " + TURN_OFF;
+            }
             if (depositRequest != null && r.body() != null && r.body().toString().contains(DUPLICATE_EXTERNAL_ID)) {
                 // Booked by an earlier attempt whose response was lost; the batch rolled back, nothing doubled.
                 JsonNode existing = fineract.get("/" + account + "/transactions/external-id/" + b.key());

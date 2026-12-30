@@ -111,6 +111,53 @@ docker compose --profile fineract rm -sf fineract fineract-db
 docker volume rm mobile-money_fineract-pgdata
 ```
 
+## What the gateway needs from Fineract
+
+**Test** under Settings > Fineract checks all of this and warns. Only a missing `BYPASS_TWOFACTOR` blocks saving.
+
+### Permissions of its user
+
+Give the gateway its own user with a role holding only these:
+
+- To read: `READ_OFFICE`, `READ_CURRENCY`, `READ_GLACCOUNT`, `READ_PAYMENTTYPE`, `READ_CHARGE`,
+  `READ_SAVINGSPRODUCT`, `READ_CLIENT`, `READ_SAVINGSACCOUNT`, `READ_JOURNALENTRY`; in Micropay's Fineract also
+  `READ_CONTACTTYPE`.
+- For set-up: `UPDATE_CURRENCY`, `CREATE_PAYMENTTYPE`, `CREATE_CHARGE`, `CREATE_SAVINGSPRODUCT`,
+  `UPDATE_SAVINGSPRODUCT` (and `CREATE_GLACCOUNT` only with `FINERACT_CREATE_GL_ACCOUNTS=true`, which Test does not
+  check).
+- To open merchant accounts: `CREATE_CLIENT`, `ACTIVATE_CLIENT`, `CREATE_SAVINGSACCOUNT`, `APPROVE_SAVINGSACCOUNT`,
+  `ACTIVATE_SAVINGSACCOUNT`; in Micropay's Fineract also `SUBMIT_CLIENT`.
+- To book: `DEPOSIT_SAVINGSACCOUNT`, `WITHDRAWAL_SAVINGSACCOUNT`, `CREATE_SAVINGSACCOUNTCHARGE`,
+  `PAY_SAVINGSACCOUNTCHARGE`, `CREATE_JOURNALENTRY`.
+- When Fineract has two-factor sign-in on: `BYPASS_TWOFACTOR`, which `ALL_FUNCTIONS` does not include. Without it
+  Fineract refuses every request, so this one fails Test.
+- For Test to check the points below: `READ_CONFIGURATION` and `READ_PERMISSION`.
+
+### Maker-checker off for what the gateway does
+
+Fineract can hold a request until a second person approves it (the global setting `maker-checker`, and per
+permission "maker checker"). It then answers 200 although nothing was done. The gateway treats that as not done:
+
+- **Merchant accounts and journal entries** stop at once (`FAILED` / `DEAD`) with an error that says so, because every
+  repeat would give the approver another request for the same thing. Approve it in Fineract, then press Retry; the
+  gateway finds what was approved and goes on.
+- **Set-up** (the savings products) waits an hour between tries instead of a minute.
+- **Daily bookings can't be approved at all**: they go as one batch, and Fineract rolls the held request back with the
+  rest. It answers with a lock conflict (409), or an invalid reference when adding a fee is held. The booking is
+  `DEAD` after three tries. Turn maker-checker off for the five "To book" permissions, then retry it.
+
+So leave maker-checker off for all the permissions above. The rest of Fineract can use it.
+
+### Settings of Micropay's Fineract
+
+Off by default. The gateway can't work with these on:
+
+| Setting | What stops |
+|---|---|
+| `require-prohibited-industry-approval` | Opening merchant accounts: an active client then needs a sub-industry, which the gateway does not send |
+| `enable-require-department-on-manual-journal-pl-lines` | Journal entries with an income or expense line (such as provider charges): they then need a department |
+| `enforce-structured-gl-codes` | Creating or changing the gateway's ledger accounts, whose codes have 4 digits, unless `structured-gl-code-length` is 4. Existing accounts keep working |
+
 ## Changing the connection from the console
 
 Fineract need not run next to the gateway, so its connection can be changed under Settings > Fineract in the
@@ -121,7 +168,8 @@ timeouts. The environment's values stay the default; "back to the environment" r
   (from `/fineract-provider/actuator/info`; the gateway is tested with 1.16), does it accept the user on that
   tenant, does it have the gateway's ledger accounts
   with the right types (a warning only), and are these **the same books**: up to three merchant
-  accounts the gateway opened are looked up there by id and must have the same account numbers.
+  accounts the gateway opened are looked up there by id and must have the same account numbers. It also warns when
+  Fineract is not configured as [the gateway needs](#what-the-gateway-needs-from-fineract).
 - **Save** runs the test again and refuses the connection if any part fails, above all other books: the
   gateway's merchant accounts and bookings refer to accounts in the books it has, so pointing it at others
   would post to the wrong accounts. Moving to new books means re-opening merchant accounts there, which the

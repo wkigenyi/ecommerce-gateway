@@ -184,7 +184,20 @@ public class FineractClient {
             throw new FineractException("Fineract " + what + " returned " + res.status() + ": " + errorMessage(body),
                     res.status(), res.body());
         }
+        if (held(body)) {
+            throw FineractException.held("Fineract is holding this for a second approver (" + what + "). Approve it "
+                    + "in Fineract, then retry. To stop this, turn maker-checker off there for what the gateway does",
+                    res.status(), res.body());
+        }
         return body == null ? json.createObjectNode() : body;
+    }
+
+    /**
+     * Whether Fineract held the request for a second approver (maker-checker). It then answers 200 with
+     * {@code rollbackTransaction}, without the new id, and has changed nothing.
+     */
+    static boolean held(JsonNode body) {
+        return body != null && body.path("rollbackTransaction").asBoolean(false);
     }
 
     /**

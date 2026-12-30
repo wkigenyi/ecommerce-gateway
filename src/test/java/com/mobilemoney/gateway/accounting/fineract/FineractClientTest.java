@@ -89,6 +89,20 @@ class FineractClientTest {
         return body;
     }
 
+    /** Maker-checker: 200, but nothing was done. Seen on Micropay's Fineract. */
+    @Test
+    void aRequestHeldForASecondApproverIsNotASuccess() {
+        fineract.stubFor(post(urlEqualTo("/api/v1/clients")).willReturn(okJson(
+                "{\"commandId\":13,\"rollbackTransaction\":true}")));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> client.post("/clients", Map.of()))
+                .isInstanceOfSatisfying(FineractException.class, e -> {
+                    assertThat(e.held()).isTrue();
+                    assertThat(e.retryable()).isFalse();
+                })
+                .hasMessageContaining("second approver").hasMessageContaining("Approve it in Fineract, then retry");
+    }
+
     @Test
     void saysWhenTheAddressIsNotFineract() {
         String page = "<!doctype html><html><body>Welcome</body></html>";

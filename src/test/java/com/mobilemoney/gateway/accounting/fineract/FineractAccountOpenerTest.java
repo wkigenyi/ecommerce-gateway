@@ -96,6 +96,21 @@ class FineractAccountOpenerTest {
                 .withRequestBody(equalToJson("{\"activatedOnDate\":\"22 November 2026\"}", true, true)));
     }
 
+    /** Maker-checker holds the activation: the account must not be reported as open. */
+    @Test
+    void anActivationHeldForASecondApproverIsNotAnOpenAccount() {
+        fineract.stubFor(get(urlEqualTo("/api/v1/clients/external-id/" + MERCHANT))
+                .willReturn(okJson("{\"id\":7}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/bill-" + MERCHANT))
+                .willReturn(okJson(accountJson(9, 7, 200, "Approved"))));
+        fineract.stubFor(post(urlEqualTo("/api/v1/savingsaccounts/9?command=activate"))
+                .willReturn(okJson("{\"commandId\":13,\"rollbackTransaction\":true}")));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> opener.open(SHOP, SavingsProduct.MERCHANT_BILLING, catalog, TODAY))
+                .isInstanceOfSatisfying(FineractException.class, e -> assertThat(e.held()).isTrue());
+    }
+
     /** Micropay's Fineract: mandatory contact types, sent with the client. Optional and inactive ones are not. */
     @Test
     void sendsTheContactsTheServerRequires() {

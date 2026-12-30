@@ -138,6 +138,25 @@ class FineractPosterTest {
                 .hasMessageContaining("before accounts activation date");
     }
 
+    /** As Micropay's Fineract answers when maker-checker holds the deposit, and when it holds adding the fee. */
+    @Test
+    void aBookingFineractMayBeHoldingSaysSo() {
+        for (String answer : new String[] {
+                "409|The server is currently unable to handle the request due to concurrent modification  on lock, "
+                        + "please try again|error.msg.platform.service.lock.conflict",
+                "400|The referenced JSON path is invalid.|error.msg.invalid.json.path"}) {
+            String[] a = answer.split("\\|");
+            fineract.stubFor(post(urlEqualTo(BATCH)).willReturn(okJson("[{\"requestId\":3,\"statusCode\":" + a[0]
+                    + ",\"headers\":[],\"body\":\"{\\\"developerMessage\\\":\\\"" + a[1]
+                    + "\\\",\\\"userMessageGlobalisationCode\\\":\\\"" + a[2] + "\\\"}\"}]")));
+
+            assertThatThrownBy(() -> poster.post(new FineractPoster.Booking("pay-4", 4, 1_000,
+                    PaymentChannel.MTN_COLLECTION, null, FeeCharge.COLLECTION_FEE, 30, 0, DAY), catalog))
+                    .isInstanceOfSatisfying(FineractException.class, e -> assertThat(e.retryable()).isFalse())
+                    .hasMessageContaining(a[1]).hasMessageContaining("Turn maker-checker off");
+        }
+    }
+
     @Test
     void anUnreachableFineractIsRetryable() {
         fineract.stubFor(post(urlEqualTo(BATCH)).willReturn(aResponse().withStatus(503)));

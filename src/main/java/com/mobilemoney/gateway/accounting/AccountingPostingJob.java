@@ -167,16 +167,17 @@ public class AccountingPostingJob {
                     j.currency(), tx);
             return true;
         } catch (FineractException e) {
-            journalFailed(j, e.getMessage(), e.retryable());
+            journalFailed(j, e.getMessage(), e.retryable(), e.held());
         } catch (RuntimeException e) {
-            journalFailed(j, ProviderHttp.rootMessage(e), false);
+            journalFailed(j, ProviderHttp.rootMessage(e), false, false);
         }
         return false;
     }
 
-    private void journalFailed(JournalPostings.Posting j, String error, boolean retryable) {
+    /** {@code held}: a person approves it in Fineract, then retries; the retry finds the entry there. */
+    private void journalFailed(JournalPostings.Posting j, String error, boolean retryable, boolean held) {
         int attempt = j.attempts() + 1;
-        Instant next = retryable || attempt < MAX_REFUSED_ATTEMPTS
+        Instant next = retryable || (!held && attempt < MAX_REFUSED_ATTEMPTS)
                 ? clock.instant().plus(BACKOFF.get(Math.min(attempt, BACKOFF.size()) - 1)) : null;
         journals.markAttemptFailed(j.id(), error, next);
         if (next == null) {
@@ -243,9 +244,9 @@ public class AccountingPostingJob {
                     b.paymentCount(), b.amount(), b.fee(), b.vat(), tx);
             return true;
         } catch (FineractException e) {
-            failed(b, e.getMessage(), e.retryable());
+            failed(b, e.getMessage(), e.retryable(), e.held());
         } catch (RuntimeException e) {
-            failed(b, ProviderHttp.rootMessage(e), false);
+            failed(b, ProviderHttp.rootMessage(e), false, false);
         }
         return false;
     }
@@ -265,10 +266,10 @@ public class AccountingPostingJob {
         };
     }
 
-    private void failed(Booking b, String error, boolean retryable) {
+    private void failed(Booking b, String error, boolean retryable, boolean held) {
         int attempt = b.attempts() + 1;
         Instant next = null;
-        if (retryable || attempt < MAX_REFUSED_ATTEMPTS) {
+        if (retryable || (!held && attempt < MAX_REFUSED_ATTEMPTS)) {
             next = clock.instant().plus(BACKOFF.get(Math.min(attempt, BACKOFF.size()) - 1));
         }
         bookings.markAttemptFailed(b.id(), error, next);

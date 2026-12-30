@@ -18,7 +18,8 @@ import com.mobilemoney.gateway.provider.ProviderHttp;
  * Tries a Fineract connection without changing anything, there or here: reads only. Answers whether the server
  * answers and which version it runs, whether it accepts the user, whether the gateway's chart of accounts is
  * there, and above all whether these are the same books: the merchant accounts the gateway has opened must be
- * there under the same numbers, or every posting and balance would go to the wrong place.
+ * there under the same numbers, or every posting and balance would go to the wrong place. Then, as warnings only,
+ * whether Fineract is configured to let the gateway work ({@link FineractReadiness}).
  */
 @Component
 public class FineractConnectionCheck {
@@ -28,7 +29,7 @@ public class FineractConnectionCheck {
 
     public enum Status { OK, WARN, FAIL }
 
-    public enum Item { SERVER, SIGN_IN, VERSION, CHART, SAME_BOOKS }
+    public enum Item { SERVER, SIGN_IN, VERSION, CHART, SAME_BOOKS, PERMISSIONS, APPROVALS, SETTINGS }
 
     public record Check(Item item, Status status, String message) {}
 
@@ -65,7 +66,11 @@ public class FineractConnectionCheck {
             checks.add(new Check(Item.SIGN_IN, Status.OK,
                     "Signed in as " + connection.username() + " on tenant " + connection.tenant()));
         } catch (FineractException e) {
-            checks.add(new Check(Item.SIGN_IN, Status.FAIL, signInProblem(e, connection)));
+            boolean secondStep = e.status() == 403 && new FineractReadiness(client, connection).wantsSecondSignInStep();
+            checks.add(new Check(Item.SIGN_IN, Status.FAIL, secondStep
+                    ? "Fineract asks " + connection.username() + " for a second sign-in step (two-factor), which the "
+                    + "gateway can't do. Give the user the permission BYPASS_TWOFACTOR."
+                    : signInProblem(e, connection)));
             return report(version, checks);
         }
 
@@ -81,6 +86,7 @@ public class FineractConnectionCheck {
 
         checks.add(chart(chart));
         checks.add(sameBooks(client));
+        checks.addAll(new FineractReadiness(client, connection).run());
         return report(version, checks);
     }
 

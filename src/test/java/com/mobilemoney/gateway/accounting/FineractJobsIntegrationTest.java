@@ -135,6 +135,31 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         assertThat(postingJob.runOnce()).isEqualTo(1);
     }
 
+    // --- held for a second approver (maker-checker) ---
+
+    @Test
+    void aHeldAccountStopsAtOnceAndOpensOnRetryAfterApproval() throws Exception {
+        UUID merchant = onlyDue(newMerchant("AGGREGATOR", "TEST"));
+        String client = "/api/v1/clients/external-id/" + merchant;
+        fineract.stubFor(get(urlEqualTo(client)).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", "application/json").withBody("{\"developerMessage\":\"not found\"}")));
+        fineract.stubFor(WireMock.post(urlEqualTo("/api/v1/clients"))
+                .willReturn(okJson("{\"commandId\":13,\"rollbackTransaction\":true}")));
+
+        job.runOnce();
+        var row = accounts.forMerchant(merchant).getFirst();
+        assertThat(row.status()).isEqualTo(MerchantAccounts.Status.FAILED);
+        assertThat(row.lastError()).contains("second approver");
+        // Asked once: every repeat would give the approver another request for the same client.
+        job.runOnce();
+        fineract.verify(1, postRequestedFor(urlEqualTo("/api/v1/clients")));
+
+        mvc.perform(post("/api/admin/merchants/{id}/accounting/retry", merchant).with(admin()))
+                .andExpect(status().is2xxSuccessful());
+        openSettlementAccount(merchant, 9);
+        fineract.verify(1, postRequestedFor(urlEqualTo("/api/v1/clients")));
+    }
+
     // --- day bookings ---
 
     static final String BATCH = "/api/v1/batches?enclosingTransaction=true";
