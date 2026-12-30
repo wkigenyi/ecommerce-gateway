@@ -89,7 +89,7 @@ public class FineractLedgerAccounts {
             return report(State.READ, null, ChartOfAccounts.compare(
                     new FineractClient(builder, connection, json).get("/glaccounts")));
         } catch (FineractException e) {
-            State state = switch (e.status()) {
+            State state = e.notFineract() ? State.ERROR : switch (e.status()) {
                 case 0 -> State.UNREACHABLE;
                 case 401 -> State.SIGN_IN_REFUSED;
                 case 403 -> State.NOT_ALLOWED;

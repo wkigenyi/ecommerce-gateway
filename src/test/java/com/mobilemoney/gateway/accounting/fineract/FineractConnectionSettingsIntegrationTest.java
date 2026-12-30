@@ -255,6 +255,18 @@ class FineractConnectionSettingsIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void anotherWebsiteFailsTheTestAndCannotBeSaved() throws Exception {
+        // A mistyped domain often lands on a page that answers 200: not an empty chart of accounts.
+        stubChart(200, "<!doctype html><html><body>Welcome</body></html>");
+        test(candidate("right")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.passed").value(false))
+                .andExpect(jsonPath("$.checks[?(@.item == 'SIGN_IN')].message").value(org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.containsString("it isn't Fineract"))));
+        save(candidate("right")).andExpect(status().isUnprocessableContent());
+        assertUnread(connection(base(), "right"), FineractLedgerAccounts.State.ERROR);
+    }
+
+    @Test
     void otherBooksAreRefused() throws Exception {
         if (opened.isEmpty()) {
             opened = List.of(openOne());

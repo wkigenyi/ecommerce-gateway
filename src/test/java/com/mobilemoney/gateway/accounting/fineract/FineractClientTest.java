@@ -90,6 +90,47 @@ class FineractClientTest {
     }
 
     @Test
+    void saysWhenTheAddressIsNotFineract() {
+        String page = "<!doctype html><html><body>Welcome</body></html>";
+        // Another website, whatever its status; Fineract itself on a wrong path (as 1.16.1 answers); a redirect.
+        notFineract(200, page, "isn't Fineract. Check the domain and the path");
+        notFineract(404, page, "isn't Fineract. Check the domain and the path");
+        notFineract(403, page, "isn't Fineract. Check the domain and the path");
+        notFineract(404, "{\"status\":404,\"error\":\"Not Found\",\"path\":\"/x\"}", "isn't Fineract");
+        notFineract(301, "", "isn't Fineract");
+        // A proxy in front of a Fineract that is down: the address may well be right.
+        notFineract(502, page, "Fineract may be down");
+    }
+
+    private void notFineract(int status, String body, String says) {
+        assertThatThrownBy(() -> answer(status, body)).isInstanceOfSatisfying(FineractException.class, e -> {
+            assertThat(e.notFineract()).isTrue();
+            assertThat(e.retryable()).isTrue();
+            assertThat(e.status()).isEqualTo(status);
+            assertThat(e.getMessage()).startsWith(fineract.baseUrl()).contains(says);
+        });
+    }
+
+    @Test
+    void keepsFineractsOwnErrorsAndNamesAnUnknownTenant() {
+        assertThatThrownBy(() -> answer(404, "{\"developerMessage\":\"x\",\"errors\":[{\"developerMessage\":"
+                + "\"Office with identifier 9 does not exist\"}]}"))
+                .isInstanceOfSatisfying(FineractException.class, e -> assertThat(e.notFineract()).isFalse())
+                .hasMessageContaining("Office with identifier 9 does not exist");
+        // As 1.16.1 answers an unknown tenant.
+        assertThatThrownBy(() -> answer(400, "{\"status\":400,\"error\":\"Bad Request\",\"path\":\"/x\"}"))
+                .isInstanceOfSatisfying(FineractException.class, e -> assertThat(e.retryable()).isFalse())
+                .hasMessageContaining("no tenant \"default\"");
+    }
+
+    private void answer(int status, String body) {
+        fineract.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/api/v1/offices"))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse().withStatus(status)
+                        .withBody(body)));
+        client.get("/offices");
+    }
+
+    @Test
     void networkErrorsAreRetryable() {
         fineract.stop();
         try {

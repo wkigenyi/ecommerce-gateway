@@ -17,6 +17,9 @@ gateway:
     username: ${FINERACT_USERNAME:mifos}
     password: ${FINERACT_PASSWORD:password}
     create-gl-accounts: ${FINERACT_CREATE_GL_ACCOUNTS:true}
+  # TEST payments count in statements, balances, invoices, payouts and the local Fineract, as LIVE ones do.
+  accounting:
+    book-test-payments: ${BOOK_TEST_PAYMENTS:true}
   webhooks:
     allow-local-urls: true
   settlement:

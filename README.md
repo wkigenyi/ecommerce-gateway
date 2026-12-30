@@ -324,7 +324,7 @@ accounting entry in the same transaction as its status change, with its fee, and
 is over (one booking per merchant account, provider and day). TEST payments are never booked, except on a
 test installation:
 
-**`BOOK_TEST_PAYMENTS=true`** (test installations only) books TEST and simulated payments like LIVE ones, so
+**`BOOK_TEST_PAYMENTS=true`** (test installations only; the `dev` profile's default) books TEST and simulated payments like LIVE ones, so
 balances, statements, invoices and their blocking, card money, refunds, payouts, reconciliation and Fineract can all
 be tried before go-live. TEST payments made before it was turned on are entered at the next start, except card
 payments already refunded or disputed. The gateway refuses to start with it while a provider that moves real money

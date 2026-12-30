@@ -117,13 +117,15 @@ public class FineractConnectionCheck {
     }
 
     static String signInProblem(FineractException e, FineractConnection c) {
+        if (e.notFineract() || e.status() == 400) {
+            return e.getMessage();
+        }
         return switch (e.status()) {
             case 0 -> "Couldn't reach Fineract at " + c.baseUrl() + ": " + e.getMessage();
             case 401 -> "Fineract refused the user name or password for " + c.username() + ".";
             case 403 -> "The user " + c.username() + " may not read the chart of accounts. Give the gateway's "
                     + "service user read access to the chart of accounts and savings accounts.";
-            default -> "Fineract answered " + e.status() + " (wrong tenant \"" + c.tenant() + "\"?): "
-                    + e.getMessage();
+            default -> e.getMessage();
         };
     }
 

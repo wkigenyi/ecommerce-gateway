@@ -51,7 +51,9 @@ public class FineractClient {
     private final RestClient.Builder builder;
     private final JsonMapper json;
     /** Swapped as a whole when an admin changes the connection; null while none is configured. */
-    private volatile RestClient http;
+    private volatile Target target;
+
+    private record Target(RestClient http, String baseUrl, String tenant) {}
 
     public FineractClient(RestClient.Builder builder, GatewayProperties.Fineract config, JsonMapper json) {
         this(builder, FineractConnection.of(config), json);
@@ -68,7 +70,8 @@ public class FineractClient {
      * old one. Null or incomplete: calls fail with "not configured" until a complete one is given.
      */
     public void configure(FineractConnection connection) {
-        this.http = connection == null || !connection.complete() ? null : build(builder, connection);
+        this.target = connection == null || !connection.complete() ? null
+                : new Target(build(builder, connection), connection.baseUrl(), connection.tenant());
     }
 
     private static RestClient build(RestClient.Builder builder, FineractConnection c) {
@@ -82,8 +85,8 @@ public class FineractClient {
                 .build();
     }
 
-    private RestClient http() {
-        RestClient current = http;
+    private Target target() {
+        Target current = target;
         if (current == null) {
             throw new FineractException("Fineract is not configured: no address or user name", 0, "");
         }
@@ -95,22 +98,26 @@ public class FineractClient {
     }
 
     public JsonNode get(String path) {
-        return send("GET " + path, http().get().uri(path));
+        Target t = target();
+        return send(t, "GET " + path, t.http().get().uri(path));
     }
 
     public JsonNode post(String path, Map<String, Object> body) {
-        return send("POST " + path, http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
+        Target t = target();
+        return send(t, "POST " + path, t.http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .body(json.writeValueAsString(body)));
     }
 
     /** A POST that Fineract answers from its cache when repeated with the same key ({@code x-served-from-cache}). */
     public JsonNode post(String path, Map<String, Object> body, String idempotencyKey) {
-        return send("POST " + path, http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
+        Target t = target();
+        return send(t, "POST " + path, t.http().post().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .header(IDEMPOTENCY_KEY, idempotencyKey).body(json.writeValueAsString(body)));
     }
 
     public JsonNode put(String path, Map<String, Object> body) {
-        return send("PUT " + path, http().put().uri(path).contentType(MediaType.APPLICATION_JSON)
+        Target t = target();
+        return send(t, "PUT " + path, t.http().put().uri(path).contentType(MediaType.APPLICATION_JSON)
                 .body(json.writeValueAsString(body)));
     }
 
@@ -137,7 +144,8 @@ public class FineractClient {
             item.put("body", r.body() == null ? "{}" : json.writeValueAsString(r.body()));
             payload.add(item);
         }
-        JsonNode result = send("POST batches", http().post().uri("/batches?enclosingTransaction=true")
+        Target t = target();
+        JsonNode result = send(t, "POST batches", t.http().post().uri("/batches?enclosingTransaction=true")
                 .contentType(MediaType.APPLICATION_JSON).body(json.writeValueAsString(payload)));
         List<BatchResponse> out = new ArrayList<>();
         for (JsonNode r : result) {
@@ -155,7 +163,7 @@ public class FineractClient {
         return out;
     }
 
-    private JsonNode send(String what, RestClient.RequestHeadersSpec<?> spec) {
+    private JsonNode send(Target t, String what, RestClient.RequestHeadersSpec<?> spec) {
         ProviderHttp.Response res;
         try {
             res = ProviderHttp.exchange(spec);
@@ -163,11 +171,42 @@ public class FineractClient {
             throw new FineractException("Fineract " + what + " failed: " + ProviderHttp.rootMessage(e), e);
         }
         JsonNode body = ProviderHttp.parse(json, res.body());
+        String other = notFineract(t, res, body);
+        if (other != null) {
+            throw new FineractException(other, res.status(), res.body(), true);
+        }
+        if (res.status() == 400 && !fromApi(body)) {
+            // How Fineract answers a tenant it doesn't have: no reason given.
+            throw new FineractException("Fineract " + what + " returned 400: probably it has no tenant \"" + t.tenant()
+                    + "\"", res.status(), res.body());
+        }
         if (!res.is2xx()) {
             throw new FineractException("Fineract " + what + " returned " + res.status() + ": " + errorMessage(body),
                     res.status(), res.body());
         }
         return body == null ? json.createObjectNode() : body;
+    }
+
+    /**
+     * What to say when the answer isn't from Fineract's API, else null. Fineract always answers in JSON, and says why
+     * it answers 404 ({@code developerMessage}) unless the path is not one of its own.
+     */
+    private static String notFineract(Target t, ProviderHttp.Response res, JsonNode body) {
+        boolean json = body != null && (body.isObject() || body.isArray());
+        boolean page = !json && !res.body().isBlank();
+        if (res.status() >= 500) {
+            return page ? t.baseUrl() + " answered " + res.status() + ", but not from Fineract. Fineract may be down or "
+                    + "starting behind it." : null;
+        }
+        if (!page && !(res.status() >= 300 && res.status() < 400) && !(res.status() == 404 && !fromApi(body))) {
+            return null;
+        }
+        return t.baseUrl() + " answers (" + res.status() + "), but it isn't Fineract. Check the domain and the path "
+                + "(/fineract-provider/api/v1).";
+    }
+
+    private static boolean fromApi(JsonNode body) {
+        return body != null && (body.has("developerMessage") || body.has("errors"));
     }
 
     /** The most specific message in a Fineract error body. */
