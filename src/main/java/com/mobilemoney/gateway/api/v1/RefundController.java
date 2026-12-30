@@ -39,11 +39,14 @@ class RefundController {
     /** {@code amount} omitted: all that is left of the payment. */
     record RefundRequest(@Min(1) Long amount, @Size(max = 500) String reason) {}
 
-    /** {@code status}: the processor's status for the refund (Flutterwave: completed, pending); null when simulated. */
-    record RefundResponse(UUID id, UUID paymentId, long amount, String currency, String reason, String status,
-                          String processorReference, Instant createdAt) {
+    /**
+     * {@code state}: how the refund stands. {@code status}: the processor's own word for it (Flutterwave's "completed"
+     * means started, not paid); null when simulated.
+     */
+    record RefundResponse(UUID id, UUID paymentId, long amount, String currency, String reason,
+                          CardDisputes.RefundState state, String status, String processorReference, Instant createdAt) {
         static RefundResponse of(CardDisputes.Refund r) {
-            return new RefundResponse(r.id(), r.paymentId(), r.amount(), r.currency(), r.reason(),
+            return new RefundResponse(r.id(), r.paymentId(), r.amount(), r.currency(), r.reason(), r.state(),
                     r.processorStatus(), r.processorReference(), r.createdAt());
         }
     }

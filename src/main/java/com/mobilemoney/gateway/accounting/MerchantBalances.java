@@ -82,7 +82,8 @@ public class MerchantBalances {
                             left join accts a on a.product = ip.product
                             where ip.merchant_id = :m
                               and ip.kind in ('INVOICE_PAYMENT', 'PAYOUT', 'CARD_RELEASE', 'CARD_RELEASE_IN',
-                                              'CARD_COVER', 'CARD_COVER_IN', 'CARD_REFUND', 'CHARGEBACK',
+                                              'CARD_COVER', 'CARD_COVER_IN', 'CARD_REFUND',
+                                              'CARD_REFUND_REVERSAL', 'CHARGEBACK',
                                               'CHARGEBACK_FEE', 'CHARGEBACK_REVERSAL', 'CARD_WRITE_OFF',
                                               'PAYOUT_FEE')
                         )

@@ -222,6 +222,7 @@ The repositories already have a working handover convention. Use it, so each gap
 - Email and SMS through providers chosen in Settings; SMTP and Africa's Talking first (gap 5)
 - Operator onboarding only, no self sign-up (gap 7)
 - Webhooks: internal addresses refused, https for LIVE, retries go to the current URL, missed events kept and resendable (Dec 29, UI brief 0027). Still open: separate TEST and LIVE URLs and secrets, an overlap when a secret is replaced, refund and dispute events
+- Card refunds are followed at Flutterwave until paid or failed, and a failed one is put back (Dec 30, UI brief 0034). Card refunds do not work in Flutterwave's Test mode, so the first real check is a small LIVE refund at go-live, after allowing partial refunds on the dashboard. Still open: a webhook event for refunds
 - New merchants start in test mode with a TEST key; an admin approves LIVE; contact email and phone are required (Dec 29, UI brief 0026)
 - The storefront's connection details move into an InvenTree plugin, tested before they are saved, and currency and limits come from the gateway (Dec 29, `docs/storefront-connection-plugin.md`). Built: the gateway's `GET /api/v1/capabilities` and `GET /api/v1/webhooks/{id}`. The plugin (0.2.0) and the storefront part are built, tested together and pushed. To do: go live (section 5 there); test over https; stop a second sign-in from ending the first (section 7 there).
 

@@ -45,15 +45,28 @@ public class CardReconciliation {
     /** A release or cover whose withdrawal is in Fineract and whose deposit is not. */
     public record HalfWay(String key, UUID merchantId, String kind, long amount, Instant withdrawnAt) {}
 
+    /**
+     * A refund that needs somebody: {@code FAILED} at the processor and not made again since (listed for 30 days),
+     * or {@code OVERDUE}, still not paid after 15 days. {@code note}: why the last check could not tell, if so.
+     */
+    public record RefundIssue(UUID refundId, UUID paymentId, UUID merchantId, long amount, String problem,
+                              String processorReference, String processorStatus, String note, Instant createdAt) {}
+
     public record ProcessorBalance(long gatewayExpected, Long processorReported, LocalDate reportedOn,
                                    Long difference) {}
 
     public record Cards(List<LineIssue> settlementLines, List<Unsettled> unsettled, List<HalfWay> halfWay,
-                        List<JournalPostings.Posting> stuckJournalEntries, ProcessorBalance processorBalance) {
+                        List<JournalPostings.Posting> stuckJournalEntries, List<RefundIssue> refunds,
+                        ProcessorBalance processorBalance) {
         public int issueCount() {
-            return settlementLines.size() + unsettled.size() + halfWay.size() + stuckJournalEntries.size();
+            return settlementLines.size() + unsettled.size() + halfWay.size() + stuckJournalEntries.size()
+                    + refunds.size();
         }
     }
+
+    /** Flutterwave pays a card refund within 3 to 15 days. */
+    private static final Duration REFUND_WITHIN = Duration.ofDays(15);
+    private static final Duration FAILED_REFUND_LISTED = Duration.ofDays(30);
 
     private final JdbcClient jdbc;
     private final JournalPostings journals;
@@ -71,7 +84,7 @@ public class CardReconciliation {
     public Cards now() {
         Instant now = clock.instant();
         return new Cards(lineIssues(), unsettled(now.minus(SETTLE_WITHIN)), halfWay(now.minus(STUCK_AFTER)),
-                journals.stuck(now.minus(STUCK_AFTER)), processorBalance());
+                journals.stuck(now.minus(STUCK_AFTER)), refundIssues(now), processorBalance());
     }
 
     private List<LineIssue> lineIssues() {
@@ -131,12 +144,35 @@ public class CardReconciliation {
                 .list();
     }
 
+    private List<RefundIssue> refundIssues(Instant now) {
+        return jdbc.sql("""
+                        select r.*, case when r.state = 'FAILED' then 'FAILED' else 'OVERDUE' end as problem
+                        from card_refunds r join payments p on p.id = r.payment_id
+                        where
+                        """ + " " + booked.sql("p") + " " + """
+                          and ((r.state = 'IN_PROGRESS' and r.created_at < :overdue)
+                               or (r.state = 'FAILED' and r.finished_at > :recent
+                                   and not exists (select 1 from card_refunds n
+                                                   where n.payment_id = r.payment_id and n.state <> 'FAILED'
+                                                     and n.created_at > r.finished_at)))
+                        order by r.created_at limit
+                        """ + " " + MAX_LISTED)
+                .param("overdue", Timestamp.from(now.minus(REFUND_WITHIN)))
+                .param("recent", Timestamp.from(now.minus(FAILED_REFUND_LISTED)))
+                .query((rs, n) -> new RefundIssue(rs.getObject("id", UUID.class), rs.getObject("payment_id", UUID.class),
+                        rs.getObject("merchant_id", UUID.class), rs.getLong("amount"), rs.getString("problem"),
+                        rs.getString("processor_reference"), rs.getString("processor_status"),
+                        rs.getString("check_note"), rs.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
     private ProcessorBalance processorBalance() {
         long expected = jdbc.sql("""
-                        select coalesce((select sum(case when kind in ('CARD_PAYMENT', 'CHARGEBACK_REVERSAL') then amount
+                        select coalesce((select sum(case when kind in ('CARD_PAYMENT', 'CARD_REFUND_REVERSAL',
+                                                                       'CHARGEBACK_REVERSAL') then amount
                                                          else -amount end)
                                          from accounting_bookings
-                                         where kind in ('CARD_PAYMENT', 'CARD_REFUND', 'CHARGEBACK',
+                                         where kind in ('CARD_PAYMENT', 'CARD_REFUND', 'CARD_REFUND_REVERSAL', 'CHARGEBACK',
                                                         'CHARGEBACK_REVERSAL')), 0)
                              - coalesce((select sum(net + processor_fees + chargeback_fees) from card_settlements), 0)
                         """)

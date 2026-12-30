@@ -3,6 +3,7 @@ package com.mobilemoney.gateway.provider.card.flutterwave;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Map;
@@ -30,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -37,6 +40,14 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import tools.jackson.databind.JsonNode;
 
 import com.mobilemoney.gateway.IntegrationTest;
+import com.mobilemoney.gateway.accounting.CardDisputes;
+import com.mobilemoney.gateway.accounting.CardReconciliation;
+import com.mobilemoney.gateway.accounting.CardRefundChecks;
+import com.mobilemoney.gateway.merchant.AccountMode;
+import com.mobilemoney.gateway.merchant.ApiEnvironment;
+import com.mobilemoney.gateway.payment.Payment;
+import com.mobilemoney.gateway.payment.PaymentRepository;
+import com.mobilemoney.gateway.provider.ProviderCode;
 import com.mobilemoney.gateway.user.UserRole;
 import com.mobilemoney.gateway.user.UserService;
 
@@ -78,6 +89,21 @@ class FlutterwaveCardIntegrationTest extends IntegrationTest {
 
     @Autowired
     UserService users;
+
+    @Autowired
+    CardRefundChecks checks;
+
+    @Autowired
+    CardDisputes disputes;
+
+    @Autowired
+    CardReconciliation reconciliation;
+
+    @Autowired
+    PaymentRepository payments;
+
+    @Autowired
+    TransactionTemplate tx;
 
     @BeforeEach
     void setUp() {
@@ -246,6 +272,106 @@ class FlutterwaveCardIntegrationTest extends IntegrationTest {
                         .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":13001}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void aRefundIsFollowedUntilItIsPaidAndPutBackWhenItFails() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "LIVE");
+        String payment = paidLiveCardPayment(shop, 20_000, "5151");
+        String failing = merchantRefund(shop, payment, 20_000, "9001");
+        // Accepted is not paid.
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/payments/{id}/refunds", payment)
+                        .header("Authorization", shop.bearer()))
+                .andExpect(jsonPath("$.items[0].state").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.items[0].status").value("completed"))
+                .andExpect(jsonPath("$.refundable").value(0));
+
+        // Still "completed", or of another amount, or no answer: nothing concluded, and the reason kept.
+        refundStatus("9001", 20_000, "completed");
+        check(failing);
+        assertThat(refund(failing)).containsEntry("state", "IN_PROGRESS").containsEntry("check_note", null);
+        refundStatus("9001", 700, "failed");
+        check(failing);
+        assertThat(refund(failing)).containsEntry("state", "IN_PROGRESS");
+        assertThat((String) refund(failing).get("check_note")).contains("is of 700, not 20000");
+        flutterwave.stubFor(get(urlEqualTo("/v3/refunds/9001")).willReturn(aResponse().withStatus(500)));
+        check(failing);
+        assertThat(refund(failing)).containsEntry("state", "IN_PROGRESS");
+        // Not asked again before its time.
+        flutterwave.resetRequests();
+        checks.checkDue();
+        flutterwave.verify(0, getRequestedFor(urlEqualTo("/v3/refunds/9001")));
+
+        // Not paid after 15 days: reported.
+        jdbc.update("update card_refunds set created_at = now() - interval '16 days' where id = ?::uuid", failing);
+        assertThat(reported(failing)).isEqualTo("OVERDUE");
+
+        // Failed: put back once, and reported until it is made again.
+        refundStatus("9001", 20_000, "failed");
+        check(failing);
+        checks.checkDue();
+        disputes.concludeRefund(UUID.fromString(failing), UUID.fromString(payment), true, "completed-mpgs");
+        assertThat(refund(failing)).containsEntry("state", "FAILED").containsEntry("processor_status", "failed");
+        assertThat(jdbc.queryForMap("select kind, amount, product, after_booking_id is not null as after "
+                + "from accounting_bookings where booking_key like 'rfr-%' and merchant_id = ?::uuid", shop.id()))
+                .containsEntry("kind", "CARD_REFUND_REVERSAL").containsEntry("amount", 20_000L)
+                .containsEntry("product", "MERCHANT_CARD").containsEntry("after", true);
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/merchants/{id}/card-money", shop.id()).with(admin()))
+                .andExpect(jsonPath("$.balance").value(0));
+        assertThat(reported(failing)).isEqualTo("FAILED");
+        mvc.perform(MockMvcRequestBuilders.get("/api/admin/payments/{id}/card-adjustments", payment).with(admin()))
+                .andExpect(jsonPath("$.remaining").value(20_000))
+                .andExpect(jsonPath("$.refunds[0].state").value("FAILED"))
+                .andExpect(jsonPath("$.refunds[0].finishedAt").exists());
+
+        String again = merchantRefund(shop, payment, 20_000, "9002");
+        assertThat(reported(failing)).isNull();
+        refundStatus("9002", 20_000, "completed-mpgs");
+        check(again);
+        assertThat(refund(again)).containsEntry("state", "PAID").containsEntry("reversal_booking_id", null);
+    }
+
+    private String paidLiveCardPayment(TestMerchant shop, long amount, String transactionId) {
+        Payment p = tx.execute(s -> payments.saveAndFlush(Payment.createCard(new Payment.NewCardPayment(
+                UUID.fromString(shop.id()), ApiEnvironment.LIVE, AccountMode.AGGREGATOR, ProviderCode.FLUTTERWAVE,
+                false, amount, "UGX", uniqueCode("rf"), UUID.randomUUID().toString(), "hash", null, null, null),
+                Instant.now())));
+        jdbc.update("update payments set status = 'SUCCESSFUL', completed_at = now(), provider_transaction_id = ? "
+                + "where id = ?", transactionId, p.getId());
+        return p.getId().toString();
+    }
+
+    private String merchantRefund(TestMerchant shop, String payment, long amount, String refundId) throws Exception {
+        flutterwave.stubFor(post(urlEqualTo("/v3/transactions/5151/refund")).willReturn(okJson(
+                "{\"status\":\"success\",\"data\":{\"id\":" + refundId + ",\"status\":\"completed\"}}")));
+        return parse(mvc.perform(MockMvcRequestBuilders.post("/api/v1/payments/{id}/refunds", payment)
+                        .header("Authorization", shop.bearer()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":" + amount + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+    }
+
+    private static void refundStatus(String refundId, long amount, String status) {
+        flutterwave.stubFor(get(urlEqualTo("/v3/refunds/" + refundId)).willReturn(okJson("{\"id\":" + refundId
+                + ",\"amount_refunded\":" + amount + ",\"status\":\"" + status + "\"}")));
+    }
+
+    /** Checks it now, whenever it was due. */
+    private void check(String refund) {
+        jdbc.update("update card_refunds set next_check_at = now() - interval '1 minute' where id = ?::uuid", refund);
+        checks.checkDue();
+        assertThat(jdbc.queryForObject("select next_check_at is null or next_check_at > now() from card_refunds "
+                + "where id = ?::uuid", Boolean.class, refund)).as("the check finished").isTrue();
+    }
+
+    private Map<String, Object> refund(String id) {
+        return jdbc.queryForMap("select * from card_refunds where id = ?::uuid", id);
+    }
+
+    /** The refund's problem in the reconciliation report, or null. */
+    private String reported(String refund) {
+        return reconciliation.now().refunds().stream().filter(r -> r.refundId().toString().equals(refund))
+                .map(CardReconciliation.RefundIssue::problem).findFirst().orElse(null);
     }
 
     @Test

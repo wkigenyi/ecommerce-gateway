@@ -130,6 +130,9 @@ class CardMoneyIntegrationTest extends IntegrationTest {
     @Autowired
     AccountingCheckResults checks;
 
+    @Autowired
+    CardDisputes disputes;
+
     @BeforeEach
     void setUp() {
         fineract.resetAll();
@@ -546,6 +549,29 @@ class CardMoneyIntegrationTest extends IntegrationTest {
     private String providerRef(UUID paymentId) {
         return jdbc.sql("select provider_ref from payments where id = :id").param("id", paymentId)
                 .query(String.class).single();
+    }
+
+    @Test
+    void aRefundTheProcessorFailedIsDepositedBack() throws Exception {
+        TestMerchant shop = cardMerchant();
+        UUID merchant = UUID.fromString(shop.id());
+        UUID payment = liveCardPayment(merchant, 20_000);
+        UUID refund = disputes.refund(payment, 4_000, "Returned", "FLW-RF-9", false, "test").id();
+        // One made elsewhere is not followed, so nothing puts it back.
+        disputes.concludeRefund(refund, payment, false, "failed");
+        assertThat(disputes.refunds(payment).getFirst().state()).isEqualTo(CardDisputes.RefundState.RECORDED);
+        jdbc.sql("update card_refunds set state = 'IN_PROGRESS' where id = :id").param("id", refund).update();
+        disputes.concludeRefund(refund, payment, false, "failed");
+        for (int i = 0; i < 3; i++) {
+            postingJob.runOnce();
+        }
+        fineract.verify(1, postRequestedFor(urlEqualTo(BATCH))
+                .withRequestBody(matchingJsonPath("$[0].relativeUrl",
+                        equalTo("savingsaccounts/" + CARD_ACCOUNT + "/transactions?command=deposit")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"transactionAmount\":4000")))
+                .withRequestBody(matchingJsonPath("$[0].body", containing("\"externalId\":\"rfr-"))));
+        assertThat(checks.postedNet(merchant, SavingsProduct.MERCHANT_CARD)).isZero();
+        assertThat(disputes.forPayment(payment).remaining()).isEqualTo(20_000);
     }
 
     @Test

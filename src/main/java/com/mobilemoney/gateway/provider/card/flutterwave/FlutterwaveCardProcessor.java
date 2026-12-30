@@ -48,7 +48,7 @@ import com.mobilemoney.gateway.provider.card.InboundNotification;
  *       don't. Success counts only for the amount and currency asked for (the caller checks).</li>
  *   <li>Webhooks: {@code charge.completed}, authenticated by the {@code verif-hash} header against the secret hash
  *       set on the dashboard, compared in constant time; never believed, only a reason to check the status.</li>
- *   <li>Refunds: {@code POST /v3/transactions/{id}/refund}.</li>
+ *   <li>Refunds: {@code POST /v3/transactions/{id}/refund}, then {@code GET /v3/refunds/{id}} until paid or failed.</li>
  *   <li>Settlements and chargebacks are read for {@link FlutterwaveSync}.</li>
  * </ul>
  * Bodies are never logged: verify responses and webhooks carry card details (first six and last four digits). Only
@@ -233,7 +233,41 @@ public class FlutterwaveCardProcessor implements CardProcessor {
             throw ProviderException.rejected("FLW_" + r.status(), "Flutterwave refused the refund: " + message(res));
         }
         JsonNode d = res.path("data");
-        return new Refund(d.path("id").asString(), d.path("status").asString("pending"));
+        String status = d.path("status").asString("pending");
+        if (refundResult(status) == RefundResult.FAILED) {
+            throw ProviderException.rejected("FLW_REFUND_FAILED", "Flutterwave could not make the refund: " + status);
+        }
+        return new Refund(d.path("id").asString(), status, refundResult(status));
+    }
+
+    @Override
+    public RefundCheck checkRefund(String refundId, ProviderCredentials credentials) {
+        ProviderCredentials.Flutterwave creds = flutterwave(credentials);
+        ProviderHttp.Response r = send("refund status", http.get().uri("/v3/refunds/{id}", refundId)
+                .headers(h -> h.setBearerAuth(creds.secretKey())));
+        JsonNode res = ProviderHttp.parse(json, r.body());
+        // Documented as the refund itself; the other endpoints wrap theirs in "data".
+        JsonNode d = res != null && res.path("data").isObject() ? res.path("data") : res;
+        if (!r.is2xx() || d == null || !d.has("amount_refunded")) {
+            throw ProviderException.unavailable("Flutterwave refund status returned HTTP " + r.status() + ": "
+                    + message(res), null);
+        }
+        String status = d.path("status").asString("unknown");
+        return new RefundCheck(status, whole(d, "amount_refunded"), refundResult(status));
+    }
+
+    /**
+     * Flutterwave's "completed" only means the refund was started; "completed-mpgs" ("completedmpgs" in its list) and
+     * the like mean the customer was paid.
+     */
+    static RefundResult refundResult(String status) {
+        String s = status == null ? "" : status.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+        return switch (s) {
+            case "completedmpgs", "completedpreauth", "completedbanktransfer", "completedmomo", "completedoffline",
+                 "successful" -> RefundResult.PAID;
+            default -> s.startsWith("failed") || s.startsWith("rejected") || s.startsWith("declined")
+                    ? RefundResult.FAILED : RefundResult.IN_PROGRESS;
+        };
     }
 
     // --- settlements and chargebacks (LIVE account), for FlutterwaveSync ---

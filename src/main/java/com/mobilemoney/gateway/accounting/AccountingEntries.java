@@ -59,7 +59,8 @@ public class AccountingEntries {
     public enum Kind {
         AGGREGATOR_PAYMENT, DIRECT_PAYMENT_FEE, INVOICE_PAYMENT, PAYOUT, CARD_PAYMENT,
         CARD_RELEASE, CARD_RELEASE_IN, CARD_COVER, CARD_COVER_IN,
-        CARD_REFUND, CHARGEBACK, CHARGEBACK_FEE, CHARGEBACK_REVERSAL, CARD_WRITE_OFF, PAYOUT_FEE;
+        CARD_REFUND, CARD_REFUND_REVERSAL, CHARGEBACK, CHARGEBACK_FEE, CHARGEBACK_REVERSAL, CARD_WRITE_OFF,
+        PAYOUT_FEE;
 
         /** Takes money out of its account (a withdrawal in Fineract). */
         public boolean withdrawal() {

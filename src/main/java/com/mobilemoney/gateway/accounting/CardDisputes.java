@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -35,12 +36,13 @@ import com.mobilemoney.gateway.provider.card.CardProcessor;
  * made at Flutterwave, and a <b>chargeback</b> (a cardholder's dispute) when Flutterwave reports it.
  *
  * <ul>
- *   <li>A refund takes its amount out of the merchant's card account. Our card fee is kept (C4).</li>
+ *   <li>A refund takes its amount out of the merchant's card account. Our card fee is kept (C4). One the processor
+ *       accepted and later failed is put back ({@link #concludeRefund}).</li>
  *   <li>A dispute OPEN takes the disputed amount out at once, as Flutterwave holds it from us, and charges the
  *       chargeback fee, if any, as its own booking. WON puts the amount back (the fee is not returned); LOST and
  *       ACCEPTED leave it out.</li>
  * </ul>
- * Refunds and disputes not won together never exceed the payment. Everything books on the card account whatever
+ * Refunds that did not fail and disputes not won together never exceed the payment. Everything books on the card account whatever
  * its balance: it may be overdrawn, and the daily cover and, failing that, a write-off deal with it
  * ({@link CardReleases}, {@link CardWriteOffs}). Only a LIVE, real payment is booked; TEST and simulated ones are
  * recorded the same way and never reach the books, except on a test installation ({@link BookedPayments}).
@@ -50,12 +52,27 @@ public class CardDisputes {
 
     private static final Logger log = LoggerFactory.getLogger(CardDisputes.class);
 
+    private static final Duration FIRST_REFUND_CHECK = Duration.ofMinutes(10);
+
     public enum DisputeStatus { OPEN, WON, LOST, ACCEPTED }
 
-    /** {@code booked}: whether it goes to the books (a LIVE payment's). */
+    /**
+     * {@code RECORDED}: made elsewhere (or simulated), not followed. One sent to the processor is {@code IN_PROGRESS}
+     * until {@link CardRefundChecks} finds it {@code PAID} or {@code FAILED}.
+     */
+    public enum RefundState { RECORDED, IN_PROGRESS, PAID, FAILED }
+
+    /**
+     * {@code booked}: whether it goes to the books (a LIVE payment's). {@code checkNote}: why the last check could not
+     * tell how it stands. {@code finishedAt}: when we learnt it was paid or had failed.
+     */
     public record Refund(UUID id, UUID paymentId, UUID merchantId, long amount, String currency, String reason,
                          String processorReference, boolean booked, String bookingStatus, String createdBy,
-                         Instant createdAt, String processorStatus) {}
+                         Instant createdAt, String processorStatus, RefundState state, String checkNote,
+                         Instant finishedAt) {}
+
+    /** A refund the processor has neither paid nor failed yet. */
+    public record OpenRefund(UUID id, UUID paymentId, long amount, String processorRefundId) {}
 
     /** A merchant's refund, and whether it is one already made under the same Idempotency-Key. */
     public record MerchantRefund(Refund refund, boolean replayed) {}
@@ -128,6 +145,8 @@ public class CardDisputes {
                           String idempotencyKey, String by) {
         UUID paymentId = p.id();
         String processorStatus = null;
+        String processorRefundId = null;
+        RefundState state = RefundState.RECORDED;
         requireWithin(p, amount, "refund");
         if (send && !p.simulated()) {
             Payment payment = payments.findById(paymentId).orElseThrow();
@@ -147,6 +166,8 @@ public class CardDisputes {
                     made.refundId(), made.status());
             processorReference = blankToNull(processorReference) == null ? made.refundId() : processorReference;
             processorStatus = made.status();
+            processorRefundId = blankToNull(made.refundId());
+            state = made.result() == CardProcessor.RefundResult.PAID ? RefundState.PAID : RefundState.IN_PROGRESS;
         }
         UUID id = Ids.newId();
         Long bookingId = null;
@@ -158,10 +179,16 @@ public class CardDisputes {
         jdbc.sql("""
                         insert into card_refunds (id, payment_id, merchant_id, amount, currency, reason,
                                                   processor_reference, booking_id, created_by, created_at,
-                                                  idempotency_key, processor_status)
-                        values (:id, :p, :m, :amount, :currency, :reason, :ref, :booking, :by, :now, :key, :status)
+                                                  idempotency_key, processor_status, processor_refund_id, state,
+                                                  next_check_at, finished_at)
+                        values (:id, :p, :m, :amount, :currency, :reason, :ref, :booking, :by, :now, :key, :status,
+                                :refundId, :state, :next, :finished)
                         """)
-                .param("key", idempotencyKey).param("status", processorStatus)
+                .param("key", idempotencyKey).param("status", truncate(processorStatus, 40))
+                .param("refundId", processorRefundId).param("state", state.name())
+                .param("next", state == RefundState.IN_PROGRESS
+                        ? Timestamp.from(clock.instant().plus(FIRST_REFUND_CHECK)) : null)
+                .param("finished", state == RefundState.PAID ? Timestamp.from(clock.instant()) : null)
                 .param("id", id).param("p", paymentId).param("m", p.merchantId()).param("amount", amount)
                 .param("currency", p.currency()).param("reason", required(reason, "reason"))
                 .param("ref", blankToNull(processorReference)).param("booking", bookingId).param("by", by)
@@ -169,6 +196,80 @@ public class CardDisputes {
                 .update();
         log.info("Card refund {} of {} on payment {} recorded by {}", id, amount, paymentId, by);
         return refundById(id);
+    }
+
+    /** Refunds due to be checked at the processor, the longest due first. */
+    @Transactional(readOnly = true)
+    public List<OpenRefund> refundsToCheck(Instant now, int limit) {
+        return jdbc.sql("""
+                        select id, payment_id, amount, processor_refund_id from card_refunds
+                        where state = 'IN_PROGRESS' and next_check_at <= :now
+                        order by next_check_at limit :limit
+                        """)
+                .param("now", Timestamp.from(now)).param("limit", limit)
+                .query((rs, n) -> new OpenRefund(rs.getObject("id", UUID.class), rs.getObject("payment_id", UUID.class),
+                        rs.getLong("amount"), rs.getString("processor_refund_id")))
+                .list();
+    }
+
+    /**
+     * Still in progress, or the check could not tell ({@code note}): checked again in an hour during the first day,
+     * then every 6 hours. {@code processorStatus} null: keep the last one.
+     */
+    @Transactional
+    public void refundNotConcluded(UUID refundId, String processorStatus, String note) {
+        Instant now = clock.instant();
+        jdbc.sql("""
+                        update card_refunds
+                        set processor_status = coalesce(:status, processor_status), check_note = :note,
+                            next_check_at = case when created_at > :dayAgo then cast(:soon as timestamptz)
+                                                 else cast(:later as timestamptz) end
+                        where id = :id and state = 'IN_PROGRESS'
+                        """)
+                .param("status", truncate(processorStatus, 40)).param("note", truncate(note, 300))
+                .param("dayAgo", Timestamp.from(now.minus(Duration.ofDays(1))))
+                .param("soon", Timestamp.from(now.plus(Duration.ofHours(1))))
+                .param("later", Timestamp.from(now.plus(Duration.ofHours(6))))
+                .param("id", refundId)
+                .update();
+    }
+
+    /**
+     * The processor paid the refund, or failed it. A failed one goes back into the merchant's card account, as its own
+     * booking after the refund's, and can be refunded again. Does nothing for a refund already concluded.
+     */
+    @Transactional
+    public void concludeRefund(UUID refundId, UUID paymentId, boolean paid, String processorStatus) {
+        lockCardPayment(paymentId);   // as refund() does: what is left of the payment changes
+        Refund r = refundById(refundId);
+        if (r.state() != RefundState.IN_PROGRESS) {
+            return;
+        }
+        Long reversal = null;
+        if (!paid && r.booked()) {
+            Long refundBooking = jdbc.sql("select booking_id from card_refunds where id = :id").param("id", refundId)
+                    .query(Long.class).single();
+            reversal = bookings.queueSingle("rfr-" + AccountingBookings.shortId(refundId), Kind.CARD_REFUND_REVERSAL,
+                    r.merchantId(), SavingsProduct.MERCHANT_CARD, r.amount(), 0, r.currency(),
+                    PaymentChannel.FLUTTERWAVE_CARD, receipt(r.processorReference(), "Refund failed"), today(),
+                    refundBooking);
+        }
+        jdbc.sql("""
+                        update card_refunds set state = :state, processor_status = :status, check_note = null,
+                                                next_check_at = null, finished_at = :now, reversal_booking_id = :reversal
+                        where id = :id
+                        """)
+                .param("state", (paid ? RefundState.PAID : RefundState.FAILED).name())
+                .param("status", truncate(processorStatus, 40)).param("now", Timestamp.from(clock.instant()))
+                .param("reversal", reversal).param("id", refundId)
+                .update();
+        if (paid) {
+            log.info("Card refund {} of {} on payment {} was paid ({})", refundId, r.amount(), paymentId,
+                    processorStatus);
+        } else {
+            log.warn("Card refund {} of {} on payment {} FAILED at the processor ({}): the customer was not paid, and "
+                    + "the amount is the merchant's again", refundId, r.amount(), paymentId, processorStatus);
+        }
     }
 
     /** {@code chargebackFee} null: the platform's default ({@code gateway.cards.chargeback-fee}). */
@@ -333,10 +434,11 @@ public class CardDisputes {
         return p;
     }
 
-    /** Refunded, plus disputed and not won. */
+    /** Refunded (unless it failed), plus disputed and not won. */
     private long taken(UUID paymentId) {
         return jdbc.sql("""
-                        select coalesce((select sum(amount) from card_refunds where payment_id = :p), 0)
+                        select coalesce((select sum(amount) from card_refunds where payment_id = :p
+                                                                               and state <> 'FAILED'), 0)
                              + coalesce((select sum(amount) from card_disputes where payment_id = :p
                                                                                 and status <> 'WON'), 0)
                         """)
@@ -371,6 +473,10 @@ public class CardDisputes {
         return v.length() > 500 ? v.substring(0, 500) : v;
     }
 
+    private static String truncate(String s, int max) {
+        return s == null || s.length() <= max ? s : s.substring(0, max);
+    }
+
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
     }
@@ -386,11 +492,13 @@ public class CardDisputes {
             """;
 
     private static Refund refund(ResultSet rs, int n) throws SQLException {
+        Timestamp finished = rs.getTimestamp("finished_at");
         return new Refund(rs.getObject("id", UUID.class), rs.getObject("payment_id", UUID.class),
                 rs.getObject("merchant_id", UUID.class), rs.getLong("amount"), rs.getString("currency"),
                 rs.getString("reason"), rs.getString("processor_reference"), rs.getObject("booking_id") != null,
                 rs.getString("booking_status"), rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(),
-                rs.getString("processor_status"));
+                rs.getString("processor_status"), RefundState.valueOf(rs.getString("state")),
+                rs.getString("check_note"), finished == null ? null : finished.toInstant());
     }
 
     private static Dispute dispute(ResultSet rs, int n) throws SQLException {

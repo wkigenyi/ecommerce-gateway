@@ -134,7 +134,12 @@ digits the processor reports. Processors sit behind the `CardProcessor` adapter 
   - The page is created with our reference as `tx_ref`, card only, lasting as long as the payment waits. The
     status is read by `tx_ref` (`verify_by_reference`); a declined card stays PENDING (the payer may try another)
     and the payment expires if nobody pays. Webhooks (`charge.completed`, `verif-hash`) are only a reason to check.
-  - Refunds go to Flutterwave by default (`sendToProcessor`, its refund id kept as the reference).
+  - Refunds go to Flutterwave by default (`sendToProcessor`, its refund id kept as the reference). Accepted is not
+    paid (3 to 15 days): each is `IN_PROGRESS` and checked (`GET /v3/refunds/{id}`; after 10 minutes, hourly for a day,
+    then every 6 hours) until `PAID` or `FAILED`. A failed one is put back into the merchant's card account
+    (`CARD_REFUND_REVERSAL`, key `rfr-…`), can be refunded again, and is listed in the reconciliation report, as is one
+    not paid after 15 days. **Card refunds do not work in Flutterwave's Test mode.** Partial refunds must be allowed on
+    the dashboard first (Settings, Business preference, Security).
   - Every night (02:30 Kampala, `FLUTTERWAVE_SETTLEMENT_SYNC`) the live account's settlements of the last 7 days
     are recorded and its chargebacks of the last 60 days opened or resolved; `POST /api/admin/disputes/{id}/respond`
     accepts or declines one at Flutterwave.

@@ -51,8 +51,23 @@ public interface CardProcessor {
         throw new UnsupportedOperationException(code() + " cannot refund through the gateway");
     }
 
-    /** A refund the processor accepted. */
-    record Refund(String refundId, String status) {}
+    /** A refund the processor accepted, with its own status for it. Accepted is not paid: see {@link #checkRefund}. */
+    record Refund(String refundId, String status, RefundResult result) {}
+
+    enum RefundResult { IN_PROGRESS, PAID, FAILED }
+
+    /** How a refund stands. {@code status}: the processor's own word for it. */
+    record RefundCheck(String status, long amount, RefundResult result) {}
+
+    /**
+     * How a refund the processor accepted stands now. A status the adapter does not know is {@code IN_PROGRESS}:
+     * {@code FAILED} gives the merchant the money back, so it must be certain.
+     *
+     * @throws ProviderException when the processor could not say
+     */
+    default RefundCheck checkRefund(String refundId, ProviderCredentials credentials) {
+        throw new UnsupportedOperationException(code() + " cannot say how a refund stands");
+    }
 
     /**
      * Asks the processor for a hosted payment page.

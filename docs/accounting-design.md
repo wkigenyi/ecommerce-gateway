@@ -429,6 +429,7 @@ day. New booking kinds:
 | **Release** (`CARD_RELEASE`, daily per merchant) | Withdrawal from `card-<m>`, then deposit to `settle-<m>`, both payment type "Card release": two steps (see below) | Dr 2120, Cr 1950; Dr 1950, Cr 2100 |
 | **Cover** (`CARD_COVER`) when the card account is overdrawn and the settlement account has money | The reverse of a release, at most what is available in `settle-<m>` | Dr 2100, Cr 1950; Dr 1950, Cr 2120 |
 | **Refund** (`CARD_REFUND`) | Withdrawal from `card-<m>` (payment type "Flutterwave card") | Dr 2120, Cr 1120 |
+| **Refund failed at Flutterwave** (`CARD_REFUND_REVERSAL`) | Deposit back to `card-<m>` (payment type "Flutterwave card") | Dr 1120, Cr 2120 |
 | **Chargeback opened** (`CHARGEBACK`) | Withdrawal from `card-<m>` of the disputed amount; then, as its own step, add + pay the chargeback fee if passed on | Dr 2120, Cr 1120; Dr 2120, Cr 4310 fee |
 | **Chargeback won** (`CHARGEBACK_REVERSAL`) | Deposit back to `card-<m>` (payment type "Flutterwave card"); the chargeback fee is not returned | Dr 1120, Cr 2120 |
 | **Flutterwave's fee** (from its settlement report, per day) | Journal entry | Dr 5120, Cr 1120 |
@@ -440,7 +441,7 @@ Not posted: card payments that fail or expire, and anything in the TEST environm
 
 **Keys.** Day bookings use the existing format with product letter `C` and provider letter `W` (Flutterwave; `F`
 already means fee-only): `20261127-CW1-<merchant>`. The others follow the payout pattern: `rl-<yyyymmdd>-<merchant>`
-(release; the deposit side adds `-in`), `cv-<yyyymmdd>-<merchant>` (cover), `rf-<refund id>`, `cb-<dispute id>`,
+(release; the deposit side adds `-in`), `cv-<yyyymmdd>-<merchant>` (cover), `rf-<refund id>`, `rfr-<refund id>` (put back), `cb-<dispute id>`,
 `cbr-<dispute id>`. All base64url ids, within the 42 characters of section 4.1. Journal entries carry the key as
 their reference number and as the `Idempotency-Key`. Fineract 1.16.1 does not keep the reference number unique
 (Q10, checked): a repeat within its idempotency cache is answered from the cache, and before any retry the gateway
@@ -523,7 +524,7 @@ Differences go to the reconciliation report, as now.
   (holdback H, reserve R, period D, null = platform default); `processor_settlements` (Flutterwave settlement id,
   day, gross, fee, net, bank reference, booked journal entries).
 - `accounting_entries` / `accounting_bookings` gain the kinds `CARD_PAYMENT`, `CARD_RELEASE`, `CARD_COVER`,
-  `CARD_REFUND`, `CHARGEBACK`, `CHARGEBACK_REVERSAL`, and the product `MERCHANT_CARD`. Journal entries get their own
+  `CARD_REFUND`, `CARD_REFUND_REVERSAL`, `CHARGEBACK`, `CHARGEBACK_REVERSAL`, and the product `MERCHANT_CARD`. Journal entries get their own
   outbox rows (kind `JOURNAL_ENTRY`, no merchant account), sent by the same job.
 - `FineractPoster` gains stepped bookings (withdrawal, then deposit or fee, each its own call) and journal entries;
   `accounting_bookings` gains the step reached (`steps_done`) and each step's Fineract transaction id.

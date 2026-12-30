@@ -32,6 +32,7 @@ import com.mobilemoney.gateway.merchant.ApiEnvironment;
 import com.mobilemoney.gateway.provider.ProviderCredentials;
 import com.mobilemoney.gateway.provider.ProviderException;
 import com.mobilemoney.gateway.provider.ProviderOutcome;
+import com.mobilemoney.gateway.provider.card.CardProcessor.RefundResult;
 import com.mobilemoney.gateway.provider.card.HostedPaymentRequest;
 import com.mobilemoney.gateway.provider.card.InboundNotification;
 
@@ -60,6 +61,35 @@ class FlutterwaveCardProcessorTest {
         adapter = new FlutterwaveCardProcessor(new GatewayProperties.Flutterwave(true, api.baseUrl(), "FLWSECK_TEST-k",
                 "hash", null, null, "payments@example.com", true, false, Duration.ofSeconds(1), Duration.ofSeconds(2)),
                 Duration.ofMinutes(30), RestClient.builder(), JsonMapper.builder().build());
+    }
+
+    @Test
+    void aRefundIsOnlyPaidOrFailedWhenFlutterwaveSaysSoClearly() {
+        for (String s : List.of("completed-mpgs", "completedmpgs", "completed-momo", "completed-bank-transfer",
+                "completed-offline", "completed-preauth", "successful")) {
+            assertThat(FlutterwaveCardProcessor.refundResult(s)).as(s).isEqualTo(RefundResult.PAID);
+        }
+        for (String s : List.of("failed", "FAILED", "failed-mpgs", "rejected", "declined")) {
+            assertThat(FlutterwaveCardProcessor.refundResult(s)).as(s).isEqualTo(RefundResult.FAILED);
+        }
+        for (String s : List.of("completed", "processing", "pending-mpgs", "completed-something-new", "not found", "")) {
+            assertThat(FlutterwaveCardProcessor.refundResult(s)).as(s).isEqualTo(RefundResult.IN_PROGRESS);
+        }
+        assertThat(FlutterwaveCardProcessor.refundResult(null)).isEqualTo(RefundResult.IN_PROGRESS);
+    }
+
+    @Test
+    void readsARefundBareOrWrappedAndNeverGuessesFromAnError() {
+        String refund = "{\"id\":8612,\"amount_refunded\":5000,\"status\":\"completed-mpgs\"}";
+        api.stubFor(get(urlEqualTo("/v3/refunds/8612")).willReturn(okJson(refund)));
+        assertThat(adapter.checkRefund("8612", CREDS).result()).isEqualTo(RefundResult.PAID);
+        api.stubFor(get(urlEqualTo("/v3/refunds/8612")).willReturn(okJson("{\"status\":\"success\",\"data\":" + refund + "}")));
+        assertThat(adapter.checkRefund("8612", CREDS).status()).isEqualTo("completed-mpgs");
+        assertThat(adapter.checkRefund("8612", CREDS).amount()).isEqualTo(5_000);
+        api.stubFor(get(urlEqualTo("/v3/refunds/8612")).willReturn(aResponse().withStatus(400)
+                .withBody("{\"status\":\"error\",\"message\":\"Error: Refund Id Not Found\",\"data\":null}")));
+        assertThatThrownBy(() -> adapter.checkRefund("8612", CREDS)).isInstanceOf(ProviderException.class)
+                .hasMessageContaining("Refund Id Not Found");
     }
 
     @Test

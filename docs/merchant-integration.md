@@ -609,14 +609,21 @@ curl -X POST https://gateway.example/api/v1/payments/01a2…/refunds \
 
 ```json
 {"id": "01a2…", "paymentId": "01a2…", "amount": 5000, "currency": "UGX", "reason": "Paid twice",
- "status": "completed", "processorReference": "8612", "createdAt": "2026-11-28T09:15:02Z"}
+ "state": "IN_PROGRESS", "status": "completed", "processorReference": "8612", "createdAt": "2026-11-28T09:15:02Z"}
 ```
 
 - `201` for a new refund. `amount` left out refunds all that is left; `reason` is optional.
 - `Idempotency-Key` is required. A retry with the same key returns the refund already made (`200`,
   `Idempotent-Replayed: true`), whatever the body, so a timeout can be retried safely.
-- `status` is the processor's: `completed`, or `pending` while it works on it. A TEST payment's refund has none
-  (nothing is sent).
+- `state` says how the refund stands. Go by this one:
+  - `IN_PROGRESS`: the processor accepted it and has not paid the customer yet (3 to 15 days for a card).
+  - `PAID`: the customer was paid.
+  - `FAILED`: the customer was **not** paid. The amount is back in your card money and in `refundable`: refund it
+    again with a **new** `Idempotency-Key` (the old one returns the failed refund).
+  - `RECORDED`: nothing was sent (a simulated TEST payment), or the refund was made outside the gateway.
+- There is no webhook for refunds yet: read `GET /api/v1/payments/{id}/refunds` once a day while one is
+  `IN_PROGRESS`.
+- `status` is the processor's own word, for information. Flutterwave's `completed` means started, not paid.
 - `GET /api/v1/payments/{id}/refunds`: the payment's refunds, newest first, and `refundable`, what is left.
 - Refused: `409 CONFLICT` for more than is left or a payment that did not succeed; `422 REFUND_NOT_SUPPORTED`
   for a **mobile money** payment (not possible through the gateway yet: give the money back directly);
