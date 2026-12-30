@@ -1,7 +1,9 @@
 package com.mobilemoney.gateway.accounting.fineract;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,9 +34,12 @@ public class FineractAccountOpener {
     private static final int APPROVED = 200;
     private static final int ACTIVE = 300;
 
+    /** The merchant the account is for. {@code phone} (256XXXXXXXXX) and {@code email} may be null. */
+    public record Holder(UUID id, String name, String phone, String email) {}
+
     public record Opened(long clientId, long accountId, String accountNo) {}
 
-    /** The account exists in a state the gateway cannot use or fix (for example closed); a person must look. */
+    /** The gateway cannot use or fix the account (for example closed), or cannot open it as things are; a person must look. */
     public static class AccountUnusable extends RuntimeException {
         AccountUnusable(String message) {
             super(message);
@@ -47,9 +52,9 @@ public class FineractAccountOpener {
         this.fineract = fineract;
     }
 
-    public Opened open(UUID merchantId, String merchantName, SavingsProduct product, FineractCatalog catalog,
-                       LocalDate today) {
-        long clientId = findClient(merchantId).orElseGet(() -> createClient(merchantId, merchantName, catalog, today));
+    public Opened open(Holder merchant, SavingsProduct product, FineractCatalog catalog, LocalDate today) {
+        UUID merchantId = merchant.id();
+        long clientId = findClient(merchantId).orElseGet(() -> createClient(merchant, catalog, today));
         String externalId = product.accountExternalId(merchantId);
         JsonNode account = findAccount(externalId).orElseGet(() -> {
             createAccount(clientId, product, catalog, externalId, today);
@@ -81,20 +86,71 @@ public class FineractAccountOpener {
         return find("/clients/external-id/" + merchantId).map(c -> c.path("id").asLong());
     }
 
-    private long createClient(UUID merchantId, String merchantName, FineractCatalog catalog, LocalDate today) {
+    private long createClient(Holder merchant, FineractCatalog catalog, LocalDate today) {
+        String name = merchant.name();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("officeId", catalog.headOfficeId());
         body.put("legalFormId", LEGAL_FORM_ENTITY);
-        body.put("fullname", merchantName.length() <= MAX_CLIENT_NAME ? merchantName
-                : merchantName.substring(0, MAX_CLIENT_NAME));
-        body.put("externalId", merchantId.toString());
+        body.put("fullname", name.length() <= MAX_CLIENT_NAME ? name
+                : name.substring(0, MAX_CLIENT_NAME));
+        body.put("externalId", merchant.id().toString());
         body.put("active", true);
         body.put("activationDate", FineractClient.date(today));
         body.put("dateFormat", FineractClient.DATE_FORMAT);
         body.put("locale", FineractClient.LOCALE);
+        List<Map<String, Object>> contacts = requiredContacts(merchant);
+        if (!contacts.isEmpty()) {
+            body.put("contacts", contacts);
+        }
         long id = fineract.post("/clients", body).path("clientId").asLong();
-        log.info("Fineract: created client {} for merchant {}", id, merchantId);
+        log.info("Fineract: created client {} for merchant {}", id, merchant.id());
         return id;
+    }
+
+    /**
+     * The contacts this Fineract demands of every client. Micropay's Fineract has contact types, some mandatory
+     * (mobile and email unless changed there), and does not count {@code mobileNo}. Standard Fineract has none and
+     * answers 404; its clients are created without contacts.
+     */
+    private List<Map<String, Object>> requiredContacts(Holder merchant) {
+        List<Map<String, Object>> contacts = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (JsonNode type : contactTypes()) {
+            if (!type.path("mandatory").asBoolean(false) || !"ACTIVE".equals(type.path("status").asString(""))) {
+                continue;
+            }
+            String code = type.path("typeCode").asString("");
+            String value = switch (code) {
+                case "MOBILE" -> merchant.phone();
+                case "EMAIL" -> merchant.email();
+                default -> throw new AccountUnusable("Fineract requires a \"" + type.path("typeName").asString(code)
+                        + "\" contact for every client, which the gateway does not have. Make that contact type "
+                        + "optional in Fineract, then retry");
+            };
+            if (value == null || value.isBlank()) {
+                missing.add(code.equals("MOBILE") ? "phone number" : "email address");
+            } else {
+                contacts.add(Map.of("contactTypeId", type.path("id").asLong(), "contactValue", value,
+                        "primary", true));
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new AccountUnusable("Add the merchant's " + String.join(" and ", missing) + ", then retry. "
+                    + "Fineract requires it for every client");
+        }
+        return contacts;
+    }
+
+    private Iterable<JsonNode> contactTypes() {
+        try {
+            return find("/contacttypes").<Iterable<JsonNode>>map(types -> types).orElse(List.of());
+        } catch (FineractException e) {
+            if (e.status() == 403) {
+                throw new AccountUnusable("The gateway's Fineract user may not read contact types. Give it the "
+                        + "permission READ_CONTACTTYPE in Fineract, then retry");
+            }
+            throw e;
+        }
     }
 
     private Optional<JsonNode> findAccount(String externalId) {

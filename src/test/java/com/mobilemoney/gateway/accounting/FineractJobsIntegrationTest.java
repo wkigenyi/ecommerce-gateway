@@ -789,6 +789,12 @@ class FineractJobsIntegrationTest extends IntegrationTest {
         assertThat(row.lastError()).contains("503");
         assertThat(row.nextAttemptAt()).isBetween(Instant.now().plus(Duration.ofSeconds(50)),
                 Instant.now().plus(Duration.ofSeconds(70)));
+
+        // An admin who fixed the cause need not wait for the next attempt.
+        mvc.perform(post("/api/admin/merchants/{id}/accounting/retry", merchant).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accounts[0].attempts").value(0));
+        assertThat(accounts.forMerchant(merchant).getFirst().nextAttemptAt()).isBeforeOrEqualTo(Instant.now());
     }
 
     @Test

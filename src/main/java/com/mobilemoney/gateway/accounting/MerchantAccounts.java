@@ -165,13 +165,13 @@ public class MerchantAccounts {
                 .list();
     }
 
-    /** Puts a merchant's FAILED accounts back in the queue, due now. Returns how many. */
+    /** Makes a merchant's FAILED and PENDING accounts due now, with a fresh set of attempts. Returns how many. */
     @Transactional
-    public int retryFailed(UUID merchantId) {
+    public int retry(UUID merchantId) {
         return jdbc.sql("""
                         update fineract_merchant_accounts
                         set status = 'PENDING', attempts = 0, next_attempt_at = :now
-                        where merchant_id = :m and status = 'FAILED'
+                        where merchant_id = :m and status in ('FAILED', 'PENDING')
                         """)
                 .param("now", Timestamp.from(clock.instant()))
                 .param("m", merchantId)

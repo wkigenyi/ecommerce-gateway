@@ -37,6 +37,8 @@ class FineractAccountOpenerTest {
 
     static WireMockServer fineract;
     static final UUID MERCHANT = UUID.fromString("01a202fd-67b3-7df2-a642-acbe59e818e5");
+    static final FineractAccountOpener.Holder SHOP = new FineractAccountOpener.Holder(MERCHANT, "Kampala Books",
+            "256772123456", "shop@example.com");
     static final LocalDate TODAY = LocalDate.of(2026, 11, 22);
 
     FineractAccountOpener opener;
@@ -80,7 +82,7 @@ class FineractAccountOpenerTest {
         fineract.stubFor(post(urlEqualTo("/api/v1/savingsaccounts/9?command=approve")).willReturn(okJson("{}")));
         fineract.stubFor(post(urlEqualTo("/api/v1/savingsaccounts/9?command=activate")).willReturn(okJson("{}")));
 
-        var opened = opener.open(MERCHANT, "Kampala Books", SavingsProduct.MERCHANT_BILLING, catalog, TODAY);
+        var opened = opener.open(SHOP, SavingsProduct.MERCHANT_BILLING, catalog, TODAY);
 
         assertThat(opened).isEqualTo(new FineractAccountOpener.Opened(7, 9, "000000009"));
         fineract.verify(postRequestedFor(urlEqualTo("/api/v1/clients")).withRequestBody(equalToJson("""
@@ -94,6 +96,70 @@ class FineractAccountOpenerTest {
                 .withRequestBody(equalToJson("{\"activatedOnDate\":\"22 November 2026\"}", true, true)));
     }
 
+    /** Micropay's Fineract: mandatory contact types, sent with the client. Optional and inactive ones are not. */
+    @Test
+    void sendsTheContactsTheServerRequires() {
+        clientMissingAndContactTypes(MOBILE + "," + EMAIL + """
+                ,{"id":3,"typeCode":"WHATSAPP","typeName":"WhatsApp","mandatory":false,"status":"ACTIVE"},
+                {"id":4,"typeCode":"FAX","typeName":"Fax","mandatory":true,"status":"INACTIVE"}""");
+        fineract.stubFor(post(urlEqualTo("/api/v1/clients")).willReturn(okJson("{\"clientId\":7}")));
+        fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/bill-" + MERCHANT))
+                .willReturn(okJson(accountJson(9, 7, 300, "Active"))));
+
+        opener.open(SHOP, SavingsProduct.MERCHANT_BILLING, catalog, TODAY);
+
+        fineract.verify(postRequestedFor(urlEqualTo("/api/v1/clients")).withRequestBody(equalToJson("""
+                {"officeId":1,"legalFormId":2,"fullname":"Kampala Books","externalId":"%s","active":true,
+                 "activationDate":"22 November 2026","dateFormat":"dd MMMM yyyy","locale":"en",
+                 "contacts":[{"contactTypeId":1,"contactValue":"256772123456","primary":true},
+                             {"contactTypeId":2,"contactValue":"shop@example.com","primary":true}]}
+                """.formatted(MERCHANT))));
+    }
+
+    @Test
+    void saysWhichRequiredContactTheMerchantLacks() {
+        clientMissingAndContactTypes(MOBILE + "," + EMAIL);
+
+        refused(new FineractAccountOpener.Holder(MERCHANT, "Kampala Books", null, "shop@example.com"),
+                "Add the merchant's phone number, then retry");
+        refused(new FineractAccountOpener.Holder(MERCHANT, "Kampala Books", null, null),
+                "Add the merchant's phone number and email address, then retry");
+    }
+
+    @Test
+    void saysWhenTheServerRequiresAContactTheGatewayDoesNotHave() {
+        clientMissingAndContactTypes("""
+                {"id":3,"typeCode":"WHATSAPP","typeName":"WhatsApp","mandatory":true,"status":"ACTIVE"}""");
+
+        refused(SHOP, "\"WhatsApp\" contact");
+    }
+
+    @Test
+    void saysWhenContactTypesMayNotBeRead() {
+        notFound("/api/v1/clients/external-id/" + MERCHANT);
+        fineract.stubFor(get(urlEqualTo("/api/v1/contacttypes")).willReturn(aResponse().withStatus(403)
+                .withHeader("Content-Type", "application/json").withBody("{\"developerMessage\":\"No permission\"}")));
+
+        refused(SHOP, "READ_CONTACTTYPE");
+    }
+
+    private static final String MOBILE =
+            "{\"id\":1,\"typeCode\":\"MOBILE\",\"typeName\":\"Mobile\",\"mandatory\":true,\"status\":\"ACTIVE\"}";
+    private static final String EMAIL =
+            "{\"id\":2,\"typeCode\":\"EMAIL\",\"typeName\":\"Email\",\"mandatory\":true,\"status\":\"ACTIVE\"}";
+
+    private static void clientMissingAndContactTypes(String types) {
+        notFound("/api/v1/clients/external-id/" + MERCHANT);
+        fineract.stubFor(get(urlEqualTo("/api/v1/contacttypes")).willReturn(okJson("[" + types + "]")));
+    }
+
+    private void refused(FineractAccountOpener.Holder merchant, String message) {
+        assertThatThrownBy(() -> opener.open(merchant, SavingsProduct.MERCHANT_BILLING, catalog, TODAY))
+                .isInstanceOf(FineractAccountOpener.AccountUnusable.class)
+                .hasMessageContaining(message);
+        fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/clients")));
+    }
+
     @Test
     void resumesWhereAnEarlierAttemptStopped() {
         // The client and account were created and approved before the last attempt failed.
@@ -102,7 +168,7 @@ class FineractAccountOpenerTest {
                 .willReturn(okJson(accountJson(9, 7, 200, "Approved"))));
         fineract.stubFor(post(urlEqualTo("/api/v1/savingsaccounts/9?command=activate")).willReturn(okJson("{}")));
 
-        var opened = opener.open(MERCHANT, "Kampala Books", SavingsProduct.MERCHANT_SETTLEMENT, catalog, TODAY);
+        var opened = opener.open(SHOP, SavingsProduct.MERCHANT_SETTLEMENT, catalog, TODAY);
 
         assertThat(opened.accountId()).isEqualTo(9);
         fineract.verify(0, postRequestedFor(urlEqualTo("/api/v1/clients")));
@@ -116,7 +182,7 @@ class FineractAccountOpenerTest {
         fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/settle-" + MERCHANT))
                 .willReturn(okJson(accountJson(9, 7, 300, "Active"))));
 
-        assertThat(opener.open(MERCHANT, "Kampala Books", SavingsProduct.MERCHANT_SETTLEMENT, catalog, TODAY))
+        assertThat(opener.open(SHOP, SavingsProduct.MERCHANT_SETTLEMENT, catalog, TODAY))
                 .isEqualTo(new FineractAccountOpener.Opened(7, 9, "000000009"));
         assertThat(fineract.findAll(postRequestedFor(urlPathEqualTo("/api/v1/savingsaccounts/9")))).isEmpty();
     }
@@ -127,7 +193,7 @@ class FineractAccountOpenerTest {
         fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/settle-" + MERCHANT))
                 .willReturn(okJson(accountJson(9, 7, 600, "Closed"))));
 
-        assertThatThrownBy(() -> opener.open(MERCHANT, "Kampala Books", SavingsProduct.MERCHANT_SETTLEMENT,
+        assertThatThrownBy(() -> opener.open(SHOP, SavingsProduct.MERCHANT_SETTLEMENT,
                 catalog, TODAY))
                 .isInstanceOf(FineractAccountOpener.AccountUnusable.class)
                 .hasMessageContaining("Closed");
@@ -139,7 +205,7 @@ class FineractAccountOpenerTest {
         fineract.stubFor(get(urlEqualTo("/api/v1/savingsaccounts/external-id/settle-" + MERCHANT))
                 .willReturn(okJson(accountJson(9, 8, 300, "Active"))));
 
-        assertThatThrownBy(() -> opener.open(MERCHANT, "Kampala Books", SavingsProduct.MERCHANT_SETTLEMENT,
+        assertThatThrownBy(() -> opener.open(SHOP, SavingsProduct.MERCHANT_SETTLEMENT,
                 catalog, TODAY))
                 .isInstanceOf(FineractAccountOpener.AccountUnusable.class)
                 .hasMessageContaining("client 8");

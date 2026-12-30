@@ -60,11 +60,11 @@ class AdminMerchantAccountingController {
         return response(id);
     }
 
-    /** Re-queues the merchant's FAILED accounts (due now). Harmless when none failed. */
+    /** Tries the merchant's FAILED and PENDING accounts again now. Harmless when all are open. */
     @PostMapping("/retry")
     AccountingResponse retry(@PathVariable UUID id) {
         merchants.get(id);
-        accounts.retryFailed(id);
+        accounts.retry(id);
         return response(id);
     }
 

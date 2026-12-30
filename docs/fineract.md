@@ -95,6 +95,14 @@ Bookings on merchant accounts are not checked that way, and nor is usage.
   add them before upgrading.
 - The service user no longer needs permission to create GL accounts, only to read them.
 
+## Contacts on a merchant's client
+
+Micropay's Fineract refuses an active client without a contact of every mandatory contact type (mobile and email
+unless changed there); `mobileNo` does not count. The gateway reads `GET /contacttypes` before creating a client and
+sends the merchant's contact phone and email for the mandatory ones. Its Fineract user needs `READ_CONTACTTYPE`.
+A merchant lacking one gets the account error "Add the merchant's phone number, then retry". Standard Fineract has no
+contact types (404) and gets the same request as before.
+
 `scripts/dev-restart.ps1` starts Postgres and Fineract before the gateway. To start Fineract from scratch, remove
 its data and restart:
 

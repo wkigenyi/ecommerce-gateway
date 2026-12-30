@@ -84,7 +84,8 @@ public class MerchantAccountsJob {
             return false;
         }
         try {
-            var result = opener.open(merchant.getId(), merchant.getName(), row.product(), catalog, today);
+            var result = opener.open(new FineractAccountOpener.Holder(merchant.getId(), merchant.getName(),
+                    merchant.getContactPhone(), merchant.getContactEmail()), row.product(), catalog, today);
             accounts.markOpen(row.id(), result.clientId(), result.accountId(), result.accountNo());
             log.info("Fineract {} account {} open for merchant {}", row.product(), result.accountNo(),
                     merchant.getCode());
