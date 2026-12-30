@@ -162,6 +162,8 @@ gateway:
       customer-email: ${FLUTTERWAVE_CUSTOMER_EMAIL:}
       # Fetch settlements and chargebacks from the live account every night.
       settlement-sync: ${FLUTTERWAVE_SETTLEMENT_SYNC:true}
+      # Send TEST card payments to Flutterwave's test account although the mock is on: mobile money stays simulated.
+      for-test-payments: ${FLUTTERWAVE_FOR_TEST_PAYMENTS:false}
       connect-timeout: 5s
       read-timeout: ${FLUTTERWAVE_READ_TIMEOUT:30s}
   fineract:
@@ -277,8 +279,8 @@ gateway:
     # Payments one session may start (each sends a PIN prompt to whatever number was typed).
     max-attempts: ${CHECKOUT_MAX_ATTEMPTS:5}
   cards:
-    # Card payments on checkout sessions, paid on a card processor's hosted page. Only the mock card processor
-    # exists so far, and it is switched on with the mock provider (providers.mock.enabled): TEST keys only.
+    # Card payments on checkout sessions, paid on a card processor's hosted page: the mock card processor,
+    # on with the mock provider (providers.mock.enabled), for TEST keys only, and Flutterwave (providers.flutterwave).
     # A card payment still waiting for the payer after this is marked EXPIRED.
     pending-timeout: ${CARD_PENDING_TIMEOUT:30m}
     # Per-payment limits for cards in UGX, separate from the mobile money ones; a merchant's cardMaxAmount can

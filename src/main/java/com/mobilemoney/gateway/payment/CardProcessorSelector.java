@@ -1,5 +1,6 @@
 package com.mobilemoney.gateway.payment;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.mobilemoney.gateway.common.error.ApiException;
@@ -14,12 +15,13 @@ import com.mobilemoney.gateway.provider.card.CardProcessorRegistry;
  * Picks the card processor and credentials for a card payment, the way {@link ProviderSelector} does for a
  * mobile money one:
  * <ul>
- *   <li>TEST environment with the mock enabled: the mock card processor, no credentials</li>
+ *   <li>TEST environment with the mock enabled: the mock card processor, no credentials, unless
+ *       {@code gateway.providers.flutterwave.for-test-payments} sends TEST cards to the real processor's test
+ *       account</li>
  *   <li>otherwise: the real processor with the platform's credentials</li>
  * </ul>
  * Every card payment is aggregated, whatever the merchant's mode: no merchant processes its own cards, all go
- * through the platform's processor account (docs/accounting-design.md 10.2, C1). No real processor exists yet, so
- * today only the first applies.
+ * through the platform's processor account (docs/accounting-design.md 10.2, C1).
  */
 @Component
 public class CardProcessorSelector {
@@ -27,14 +29,20 @@ public class CardProcessorSelector {
     public record Selection(CardProcessor adapter, ProviderCredentials credentials, boolean simulated) {}
 
     private final CardProcessorRegistry registry;
+    private final boolean realForTest;
 
-    public CardProcessorSelector(CardProcessorRegistry registry) {
+    public CardProcessorSelector(CardProcessorRegistry registry,
+            @Value("${gateway.providers.flutterwave.for-test-payments:false}") boolean realForTest) {
+        if (realForTest && registry.real().isEmpty()) {
+            throw new IllegalStateException("FLUTTERWAVE_FOR_TEST_PAYMENTS=true needs FLUTTERWAVE_ENABLED=true");
+        }
         this.registry = registry;
+        this.realForTest = realForTest;
     }
 
     /** For a new payment. */
     public Selection select(ApiEnvironment env) {
-        if (env == ApiEnvironment.TEST && registry.mock().isPresent()) {
+        if (env == ApiEnvironment.TEST && !realForTest && registry.mock().isPresent()) {
             return simulated();
         }
         return real(registry.real().orElseThrow(CardProcessorSelector::notEnabled), env);

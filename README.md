@@ -126,7 +126,7 @@ digits the processor reports. Processors sit behind the `CardProcessor` adapter 
 
 - **Flutterwave** (`provider/card/flutterwave`): its hosted checkout (v3 Standard) on the platform's own account,
   `FLUTTERWAVE_ENABLED=true` with `FLUTTERWAVE_TEST_SECRET_KEY` / `FLUTTERWAVE_TEST_WEBHOOK_HASH` for TEST payments
-  (when the mock is off) and `FLUTTERWAVE_LIVE_SECRET_KEY` / `FLUTTERWAVE_LIVE_WEBHOOK_HASH` for LIVE ones, plus
+  (when the mock is off, or with `FLUTTERWAVE_FOR_TEST_PAYMENTS=true`, which leaves only mobile money simulated) and `FLUTTERWAVE_LIVE_SECRET_KEY` / `FLUTTERWAVE_LIVE_WEBHOOK_HASH` for LIVE ones, plus
   `FLUTTERWAVE_CUSTOMER_EMAIL` (Flutterwave requires one; the payer page does not ask). Without LIVE keys, LIVE
   card payments are refused (`CARD_PAYMENTS_TEST_ONLY`). On the Flutterwave dashboard: the webhook URL is
   `PUBLIC_BASE_URL/callbacks/cards/flutterwave` with the secret hash above, the merchant (not the customer) bears

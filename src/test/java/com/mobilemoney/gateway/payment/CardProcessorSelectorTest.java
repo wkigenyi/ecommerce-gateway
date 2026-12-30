@@ -44,6 +44,20 @@ class CardProcessorSelectorTest {
     }
 
     @Test
+    void testKeysUseTheRealProcessorWhenAskedTo() {
+        var both = new CardProcessorRegistry(List.of(processor(ProviderCode.MOCK, null), processor(REAL, PLATFORM)));
+        var selector = new CardProcessorSelector(both, true);
+        assertThat(selector.select(ApiEnvironment.TEST).adapter().code()).isEqualTo(REAL);
+        assertThat(selector.select(ApiEnvironment.TEST).simulated()).isFalse();
+        // Payments already started with the mock stay with it.
+        assertThat(selector.selectFor(card(ProviderCode.MOCK, true)).adapter().code()).isEqualTo(ProviderCode.MOCK);
+
+        var mockOnly = new CardProcessorRegistry(List.of(processor(ProviderCode.MOCK, null)));
+        assertThatThrownBy(() -> new CardProcessorSelector(mockOnly, true))
+                .hasMessageContaining("FLUTTERWAVE_ENABLED=true");
+    }
+
+    @Test
     void withoutAnyProcessorThereAreNoCardPayments() {
         assertThatThrownBy(() -> selector().select(ApiEnvironment.TEST))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -81,7 +95,7 @@ class CardProcessorSelectorTest {
     }
 
     private CardProcessorSelector selector(CardProcessor... processors) {
-        return new CardProcessorSelector(new CardProcessorRegistry(List.of(processors)));
+        return new CardProcessorSelector(new CardProcessorRegistry(List.of(processors)), false);
     }
 
     private static Payment card(ProviderCode processor, boolean simulated) {

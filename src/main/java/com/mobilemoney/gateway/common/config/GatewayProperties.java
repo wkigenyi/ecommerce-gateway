@@ -245,6 +245,8 @@ public record GatewayProperties(
      * @param customerEmail   Flutterwave requires a customer email; the checkout page does not ask the payer for one,
      *                        so the platform's is sent (a go-live input)
      * @param settlementSync  fetch settlements and chargebacks from Flutterwave every night (LIVE account)
+     * @param forTestPayments send TEST card payments to Flutterwave's test account even when the mock is on, so that
+     *                        only mobile money is simulated (for demonstrations)
      */
     public record Flutterwave(
             @DefaultValue("false") boolean enabled,
@@ -255,6 +257,7 @@ public record GatewayProperties(
             String liveWebhookHash,
             String customerEmail,
             @DefaultValue("true") boolean settlementSync,
+            @DefaultValue("false") boolean forTestPayments,
             @DefaultValue("5s") Duration connectTimeout,
             @DefaultValue("30s") Duration readTimeout) {}
 

@@ -58,7 +58,21 @@ class FlutterwaveCardProcessorTest {
     void setUp() {
         api.resetAll();
         adapter = new FlutterwaveCardProcessor(new GatewayProperties.Flutterwave(true, api.baseUrl(), "FLWSECK_TEST-k",
-                "hash", null, null, "payments@example.com", true, Duration.ofSeconds(1), Duration.ofSeconds(2)),
+                "hash", null, null, "payments@example.com", true, false, Duration.ofSeconds(1), Duration.ofSeconds(2)),
+                Duration.ofMinutes(30), RestClient.builder(), JsonMapper.builder().build());
+    }
+
+    @Test
+    void testPaymentsNeedATestKey() {
+        assertThatThrownBy(() -> forTestPayments("FLWSECK-live", "hash")).hasMessageContaining("not a test key")
+                .hasMessageNotContaining("FLWSECK-live");
+        assertThatThrownBy(() -> forTestPayments("FLWSECK_TEST-k", "")).hasMessageContaining("TEST_WEBHOOK_HASH");
+        assertThat(forTestPayments("FLWSECK_TEST-k", "hash").platformCredentials(ApiEnvironment.TEST)).isPresent();
+    }
+
+    private static FlutterwaveCardProcessor forTestPayments(String key, String hash) {
+        return new FlutterwaveCardProcessor(new GatewayProperties.Flutterwave(true, api.baseUrl(), key, hash, null, null,
+                "payments@example.com", true, true, Duration.ofSeconds(1), Duration.ofSeconds(2)),
                 Duration.ofMinutes(30), RestClient.builder(), JsonMapper.builder().build());
     }
 

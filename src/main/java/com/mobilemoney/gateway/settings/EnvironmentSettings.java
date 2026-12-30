@@ -50,6 +50,8 @@ public class EnvironmentSettings {
 
             new Item(Group.PROVIDERS, "Mock provider (TEST)", "MOCK_PROVIDER_ENABLED",
                     "gateway.providers.mock.enabled", false, START_UP),
+            new Item(Group.PROVIDERS, "TEST cards through Flutterwave", "FLUTTERWAVE_FOR_TEST_PAYMENTS",
+                    "gateway.providers.flutterwave.for-test-payments", false, START_UP),
             new Item(Group.PROVIDERS, "MTN", "MTN_ENABLED", "gateway.providers.mtn.enabled", false, START_UP),
             new Item(Group.PROVIDERS, "MTN address", "MTN_BASE_URL", "gateway.providers.mtn.base-url", false,
                     CONNECTION),

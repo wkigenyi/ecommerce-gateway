@@ -87,6 +87,9 @@ public class FlutterwaveCardProcessor implements CardProcessor {
             throw new IllegalStateException(
                     "gateway.providers.flutterwave.customer-email is required when Flutterwave is enabled");
         }
+        if (config.forTestPayments()) {
+            requireTestKeys(config);
+        }
         this.config = config;
         this.json = json;
         // Flutterwave's session_duration is in minutes, at most 1440.
@@ -94,6 +97,18 @@ public class FlutterwaveCardProcessor implements CardProcessor {
         this.http = ProviderHttp.client(builder, config.baseUrl(), config.connectTimeout(), config.readTimeout());
         log.info("Flutterwave card adapter enabled: {} (test keys {}, live keys {})", config.baseUrl(),
                 blank(config.testSecretKey()) ? "not set" : "set", blank(config.liveSecretKey()) ? "not set" : "set");
+    }
+
+    /** A live key here would charge real cards for TEST payments. Flutterwave's test keys have _TEST in them. */
+    private static void requireTestKeys(GatewayProperties.Flutterwave config) {
+        if (blank(config.testSecretKey()) || blank(config.testWebhookHash())) {
+            throw new IllegalStateException("FLUTTERWAVE_FOR_TEST_PAYMENTS=true needs FLUTTERWAVE_TEST_SECRET_KEY and "
+                    + "FLUTTERWAVE_TEST_WEBHOOK_HASH");
+        }
+        if (!config.testSecretKey().contains("_TEST")) {
+            throw new IllegalStateException("FLUTTERWAVE_TEST_SECRET_KEY is not a test key (those have _TEST in them). "
+                    + "Copy the secret key with the Flutterwave dashboard in Test mode");
+        }
     }
 
     @Override
