@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -95,11 +96,11 @@ public class Invoices {
     }
 
     /**
-     * Issues the invoices for {@code month} that do not exist yet; returns how many. Only a month that is over can
+     * Issues the invoices for {@code month} that do not exist yet; returns their ids. Only a month that is over can
      * be invoiced.
      */
     @Transactional
-    public int issueFor(YearMonth month) {
+    public List<UUID> issueFor(YearMonth month) {
         LocalDate today = today();
         if (!month.isBefore(YearMonth.from(today))) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Only a month that is over can be invoiced");
@@ -129,7 +130,10 @@ public class Invoices {
                         rs.getInt("n"), rs.getLong("fee"), rs.getLong("vat")))
                 .list();
         Timestamp now = Timestamp.from(clock.instant());
+        List<UUID> issued = new ArrayList<>();
         for (Fees f : due_) {
+            UUID id = Ids.newId();
+            issued.add(id);
             String number = "INV-" + NUMBER_MONTH.format(start) + "-" + String.format("%04d", next++);
             jdbc.sql("""
                             insert into invoices (id, number, merchant_id, period_start, period_end, currency,
@@ -141,7 +145,7 @@ public class Invoices {
                     // Submitted to EFRIS by EfrisSubmissions, when an EFRIS client is set up.
                     .param("efris", efris.getIfAvailable() == null ? null : "PENDING")
                     .param("efrisAt", efris.getIfAvailable() == null ? null : now)
-                    .param("id", Ids.newId()).param("number", number)
+                    .param("id", id).param("number", number)
                     .param("m", f.merchantId()).param("s", Date.valueOf(start)).param("e", Date.valueOf(end))
                     .param("currency", f.currency()).param("n", f.n()).param("fee", f.fee()).param("vat", f.vat())
                     .param("total", f.fee() + f.vat()).param("today", Date.valueOf(today))
@@ -150,7 +154,7 @@ public class Invoices {
             log.info("Issued invoice {} to merchant {}: {} {} for {} payments", number, f.merchantId(),
                     f.fee() + f.vat(), f.currency(), f.n());
         }
-        return due_.size();
+        return issued;
     }
 
     /** {@code merchantId} and {@code state} are optional. Newest first. */

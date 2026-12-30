@@ -31,7 +31,7 @@ public class EfrisSubmissions {
     private static final List<Duration> BACKOFF = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5),
             Duration.ofMinutes(30), Duration.ofHours(2), Duration.ofHours(6));
 
-    private record Due(UUID id, String number, String merchantName, java.time.LocalDate issuedOn, String currency,
+    private record Due(UUID id, String number, String merchantName, String tin, java.time.LocalDate issuedOn, String currency,
                        long fee, long vat, long total, java.time.LocalDate periodStart, int attempts) {}
 
     private final JdbcClient jdbc;
@@ -62,14 +62,19 @@ public class EfrisSubmissions {
             return 0;
         }
         List<Due> due = jdbc.sql("""
-                        select i.id, i.number, m.name, i.issued_on, i.currency, i.fee, i.vat, i.total, i.period_start,
-                               i.efris_attempts
+                        select i.id, i.number, i.issued_on, i.currency, i.fee, i.vat, i.total, i.period_start,
+                               i.efris_attempts,
+                               coalesce(i.buyer_details::json ->> 'legalName', b.legal_name, m.name) as name,
+                               case when i.buyer_details is null then b.tin
+                                    else i.buyer_details::json ->> 'tin' end as tin
                         from invoices i join merchants m on m.id = i.merchant_id
+                        left join merchant_billing b on b.merchant_id = i.merchant_id
                         where i.efris_status = 'PENDING' and i.efris_next_attempt_at <= :now
                         order by i.efris_next_attempt_at limit :limit
                         """)
                 .param("now", Timestamp.from(clock.instant())).param("limit", BATCH)
                 .query((rs, n) -> new Due(rs.getObject("id", UUID.class), rs.getString("number"), rs.getString("name"),
+                        rs.getString("tin"),
                         rs.getDate("issued_on").toLocalDate(), rs.getString("currency"), rs.getLong("fee"),
                         rs.getLong("vat"), rs.getLong("total"), rs.getDate("period_start").toLocalDate(),
                         rs.getInt("efris_attempts")))
@@ -77,7 +82,7 @@ public class EfrisSubmissions {
         int done = 0;
         for (Due d : due) {
             try {
-                EfrisClient.Fiscalised f = efris.submit(new EfrisClient.Invoice(d.number(), d.merchantName(), null,
+                EfrisClient.Fiscalised f = efris.submit(new EfrisClient.Invoice(d.number(), d.merchantName(), d.tin(),
                         d.issuedOn(), d.currency(), d.fee(), d.vat(), d.total(),
                         "Payment gateway fees, " + d.periodStart().getMonth() + " " + d.periodStart().getYear()));
                 jdbc.sql("""

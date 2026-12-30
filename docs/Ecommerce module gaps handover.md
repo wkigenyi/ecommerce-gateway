@@ -154,6 +154,8 @@ A related limit in the storefront: Depot Ledger's invoices and receipts for sale
 
 **Status (Nov 28):** built except the real URA client (V23, UI brief 0024). Email and SMS go through providers chosen under Settings (SMTP and Africa's Talking; others behind the same interface); reminders go out at each stage; invoices are submitted to EFRIS by the gateway behind an `EfrisClient`, with a simulator only. Still to do: the URA EFRIS client (URA's system-to-system specification, a registered EFRIS device, the keys), and excise if Q4 says it applies.
 
+**Added (Dec 30):** the invoice as a one-page PDF to view, print and download, emailed to the merchant when issued, with a draft of the current month (V29, UI brief 0036). Go-live inputs: our legal name, address, TIN and bank details, entered under Settings; until then invoices show them as not set and are not emailed.
+
 **Done when** an issued invoice carries its EFRIS numbers without anyone typing them, and a merchant with an unpaid invoice has been reminded before being blocked.
 
 ## Gap 6: storefront gaps

@@ -207,6 +207,10 @@ report's `missingLedgerCredits` name were kept until the UI moved (brief 0004), 
   Africa's Talking first; secrets encrypted; a test message before a change is saved). Invoices are submitted to
   EFRIS behind an `EfrisClient` (status PENDING / SUBMITTED / FAILED, retried); only a simulator exists. The real
   URA client needs URA's interface specification, a registered device and keys (go-live, with Q4).
+- *As built (V29):* the invoice is a one-page PDF made by the gateway (Apache PDFBox), the same one for the console, the
+  portal and the email that goes out when it is issued. Our own and the merchant's details are stored on the invoice
+  at that moment, so a later change of address or bank account does not alter issued invoices. The current month can be
+  previewed as a draft from the accounting entries.
 - Not built: excise duty on fees (Q4 decides whether it applies; it would be a rate on the fee like VAT, booked to
   2210).
 

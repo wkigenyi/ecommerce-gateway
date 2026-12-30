@@ -12,6 +12,7 @@ import java.util.UUID;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -35,20 +36,30 @@ public class Notifications {
     public record Notification(long id, MessagingChannel channel, String purpose, String dedupeKey, UUID merchantId,
                                UUID invoiceId, String recipient, String subject, String body, Status status,
                                int attempts, String lastError, String provider, String providerMessageId,
-                               Instant createdAt, Instant sentAt) {}
+                               Instant createdAt, Instant sentAt, boolean attachInvoice) {}
 
+    /** {@code attachInvoice}: an email that carries the invoice's PDF. */
     public record NewMessage(MessagingChannel channel, String purpose, String dedupeKey, UUID merchantId,
-                             UUID invoiceId, String recipient, String subject, String body) {}
+                             UUID invoiceId, String recipient, String subject, String body, boolean attachInvoice) {
+
+        public NewMessage(MessagingChannel channel, String purpose, String dedupeKey, UUID merchantId, UUID invoiceId,
+                          String recipient, String subject, String body) {
+            this(channel, purpose, dedupeKey, merchantId, invoiceId, recipient, subject, body, false);
+        }
+    }
 
     private final JdbcClient jdbc;
     private final MessagingSettings settings;
     private final Messengers messengers;
+    private final ObjectProvider<MessageAttachments> attachments;
     private final Clock clock;
 
-    public Notifications(JdbcClient jdbc, MessagingSettings settings, Messengers messengers, Clock clock) {
+    public Notifications(JdbcClient jdbc, MessagingSettings settings, Messengers messengers,
+                         ObjectProvider<MessageAttachments> attachments, Clock clock) {
         this.jdbc = jdbc;
         this.settings = settings;
         this.messengers = messengers;
+        this.attachments = attachments;
         this.clock = clock;
     }
 
@@ -63,9 +74,9 @@ public class Notifications {
         return jdbc.sql("""
                         insert into notifications (channel, purpose, dedupe_key, merchant_id, invoice_id, recipient,
                                                    subject, body, status, next_attempt_at, last_error, provider,
-                                                   created_at)
+                                                   created_at, attach_invoice)
                         values (:channel, :purpose, :key, :m, :invoice, :to, :subject, :body, :status, :now, :skip,
-                                :provider, :now)
+                                :provider, :now, :attach)
                         on conflict (dedupe_key) do nothing
                         """)
                 .param("channel", m.channel().name()).param("purpose", m.purpose()).param("key", m.dedupeKey())
@@ -73,6 +84,7 @@ public class Notifications {
                 .param("subject", m.subject()).param("body", m.body())
                 .param("status", skip == null ? Status.PENDING.name() : Status.SKIPPED.name())
                 .param("skip", skip).param("provider", c.provider().name()).param("now", now)
+                .param("attach", m.attachInvoice())
                 .update() == 1;
     }
 
@@ -94,7 +106,7 @@ public class Notifications {
         for (Notification n : due) {
             MessagingSettings.Config c = settings.current(n.channel());
             try {
-                String id = messengers.send(c, n.recipient(), n.subject(), n.body());
+                String id = messengers.send(c, n.recipient(), n.subject(), n.body(), attachment(n));
                 jdbc.sql("""
                                 update notifications set status = 'SENT', attempts = attempts + 1, last_error = null,
                                                          provider = :p, provider_message_id = :id, sent_at = :now
@@ -121,6 +133,18 @@ public class Notifications {
             }
         }
         return sent;
+    }
+
+    private MessageAttachments.Attachment attachment(Notification n) {
+        if (!n.attachInvoice()) {
+            return null;
+        }
+        try {
+            return attachments.getObject().forInvoice(n.invoiceId());
+        } catch (RuntimeException e) {
+            log.error("The invoice for notification {} could not be made", n.id(), e);
+            throw new Messengers.Failure("The invoice's PDF could not be made: " + e.getMessage(), true);
+        }
     }
 
     /** Puts a FAILED or SKIPPED message back in the queue (e.g. once a provider is set). Returns whether it was. */
@@ -156,7 +180,8 @@ public class Notifications {
                 rs.getObject("invoice_id", UUID.class), rs.getString("recipient"), rs.getString("subject"),
                 rs.getString("body"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"),
                 rs.getString("last_error"), rs.getString("provider"), rs.getString("provider_message_id"),
-                rs.getTimestamp("created_at").toInstant(), sent == null ? null : sent.toInstant());
+                rs.getTimestamp("created_at").toInstant(), sent == null ? null : sent.toInstant(),
+                rs.getBoolean("attach_invoice"));
     }
 
     private static String truncate(String s, int max) {

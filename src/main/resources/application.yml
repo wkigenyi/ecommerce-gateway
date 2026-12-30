@@ -62,6 +62,9 @@ management:
         http.client.requests: true
 
 logging:
+  level:
+    # Says at every invoice that Helvetica is not installed; its measurements are built in.
+    org.apache.pdfbox.pdmodel.font: ERROR
   structured:
     format:
       # LOG_FORMAT=ecs (or logstash, gelf) switches the console to one JSON object per line. Recommended in

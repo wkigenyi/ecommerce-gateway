@@ -380,6 +380,14 @@ account with every successful LIVE payment.
   `GET` / `PUT /api/admin/merchants/{id}/billing {"creditLimit"}` (null = default).
 - Portal: `GET /api/ui/portal/billing` (blocked or not, owed, credit left, unpaid invoices),
   `GET /api/ui/portal/invoices`, `GET /api/ui/portal/invoices/{id}`.
+- **The invoice as a document:** one A4 page (PDF), made by the gateway: `GET .../invoices/{id}/pdf` (admin and
+  portal; `?download=true` saves it). This month so far, marked DRAFT and stored nowhere:
+  `GET /api/admin/merchants/{id}/invoice-draft/pdf`, `GET /api/ui/portal/invoice-draft/pdf` (without `/pdf`: as JSON).
+  Our name, address, TIN and how to pay are set with `PUT /api/admin/billing-issuer` (changes are kept:
+  `GET .../billing-issuer/changes`), the merchant's legal name, address and TIN with
+  `PUT /api/admin/merchants/{id}/billing-details`. When issued, an invoice is emailed with its PDF and keeps both
+  sides' details as they are then. **While ours are incomplete nothing is emailed**: set them, then
+  `POST .../invoices/{id}/send`. `POST .../invoices/{id}/details/refresh` corrects the details on an unpaid invoice.
 - **Reminders** by email and SMS to the merchant's billing contacts
   (`GET` / `PUT /api/admin/merchants/{id}/billing-contacts {"email","phone"}`), at 08:00 Kampala, each stage once:
   `REMINDER_DAYS_BEFORE` (3) days before the due date, on it, the day after, on the last day of grace, and when

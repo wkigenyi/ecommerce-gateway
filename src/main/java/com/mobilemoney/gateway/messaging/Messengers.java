@@ -9,6 +9,7 @@ import jakarta.mail.internet.MimeMessage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
@@ -55,14 +56,21 @@ public class Messengers {
 
     /** Sends it; returns the provider's id for the message, or null when it gives none. */
     public String send(MessagingSettings.Config c, String recipient, String subject, String body) {
+        return send(c, recipient, subject, body, null);
+    }
+
+    /** {@code attachment} may be null; an SMS never carries one. */
+    public String send(MessagingSettings.Config c, String recipient, String subject, String body,
+                       MessageAttachments.Attachment attachment) {
         return switch (c.provider()) {
             case NONE -> throw new Failure("No " + c.channel() + " provider is set", false);
-            case SMTP -> smtp(c, recipient, subject, body);
+            case SMTP -> smtp(c, recipient, subject, body, attachment);
             case AFRICAS_TALKING -> africasTalking(c, recipient, body);
         };
     }
 
-    private String smtp(MessagingSettings.Config c, String to, String subject, String body) {
+    private String smtp(MessagingSettings.Config c, String to, String subject, String body,
+                        MessageAttachments.Attachment attachment) {
         Map<String, String> s = c.settings();
         JavaMailSenderImpl mail = new JavaMailSenderImpl();
         mail.setHost(s.get("host"));
@@ -79,13 +87,17 @@ public class Messengers {
         p.put("mail.smtp.writetimeout", "20000");
         try {
             MimeMessage m = mail.createMimeMessage();
-            MimeMessageHelper h = new MimeMessageHelper(m, "UTF-8");
+            MimeMessageHelper h = new MimeMessageHelper(m, attachment != null, "UTF-8");
             String fromName = s.get("from-name");
             h.setFrom(fromName == null || fromName.isBlank() ? new InternetAddress(s.get("from-address"))
                     : new InternetAddress(s.get("from-address"), fromName, "UTF-8"));
             h.setTo(to);
             h.setSubject(subject == null ? "" : subject);
             h.setText(body, false);
+            if (attachment != null) {
+                h.addAttachment(attachment.fileName(), new ByteArrayResource(attachment.content()),
+                        attachment.contentType());
+            }
             mail.send(m);
             log.info("Email sent to {}", mask(to));
             return m.getMessageID();

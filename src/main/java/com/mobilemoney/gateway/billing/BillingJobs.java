@@ -17,10 +17,12 @@ class BillingJobs {
     private static final Logger log = LoggerFactory.getLogger(BillingJobs.class);
 
     private final Invoices invoices;
+    private final InvoiceIssuing issuing;
     private final MerchantBilling billing;
 
-    BillingJobs(Invoices invoices, MerchantBilling billing) {
+    BillingJobs(Invoices invoices, InvoiceIssuing issuing, MerchantBilling billing) {
         this.invoices = invoices;
+        this.issuing = issuing;
         this.billing = billing;
     }
 
@@ -29,7 +31,7 @@ class BillingJobs {
     @SchedulerLock(name = "issue-invoices", lockAtMostFor = "1h")
     void issueInvoices() {
         YearMonth month = YearMonth.from(invoices.today()).minusMonths(1);
-        log.info("Issued {} invoice(s) for {}", invoices.issueFor(month), month);
+        log.info("Issued {} invoice(s) for {}", issuing.issueFor(month), month);
     }
 
     /**
