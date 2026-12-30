@@ -89,7 +89,8 @@ class UiBalancesController {
         return new DisputesView(cardDisputes.disputes(null, user.merchantId(), 200).stream()
                 .map(d -> new CardDisputes.Dispute(d.id(), d.paymentId(), d.merchantId(), d.merchantReference(),
                         d.amount(), d.chargebackFee(), d.currency(), d.reason(), d.processorReference(),
-                        d.respondBy(), d.status(), d.note(), d.booked(), null, d.openedAt(), null, d.resolvedAt()))
+                        d.respondBy(), d.status(), d.note(), d.booked(), null, d.openedAt(), null, d.resolvedAt(),
+                        d.environment()))
                 .toList());
     }
 

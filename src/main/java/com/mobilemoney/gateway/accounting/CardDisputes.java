@@ -60,10 +60,12 @@ public class CardDisputes {
     /** A merchant's refund, and whether it is one already made under the same Idempotency-Key. */
     public record MerchantRefund(Refund refund, boolean replayed) {}
 
+    /** {@code environment}: the payment's; {@code booked} does not tell it (see {@link BookedPayments}). */
     public record Dispute(UUID id, UUID paymentId, UUID merchantId, String merchantReference, long amount,
                           long chargebackFee, String currency, String reason, String processorReference,
                           LocalDate respondBy, DisputeStatus status, String note, boolean booked, String openedBy,
-                          Instant openedAt, String resolvedBy, Instant resolvedAt) {}
+                          Instant openedAt, String resolvedBy, Instant resolvedAt,
+                          ApiEnvironment environment) {}
 
     /** A card payment's refunds and disputes, and what can still be refunded or disputed. */
     public record PaymentAdjustments(UUID paymentId, long amount, long remaining, List<Refund> refunds,
@@ -218,8 +220,7 @@ public class CardDisputes {
         if (outcome == null || outcome == DisputeStatus.OPEN) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "outcome must be WON, LOST or ACCEPTED");
         }
-        Dispute d = jdbc.sql("select d.*, p.merchant_reference from card_disputes d join payments p on p.id = d.payment_id "
-                        + "where d.id = :id for update of d")
+        Dispute d = jdbc.sql(DISPUTE_SELECT + " where d.id = :id for update of d")
                 .param("id", disputeId).query(CardDisputes::dispute).optional()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "No such dispute"));
         if (d.status() != DisputeStatus.OPEN) {
@@ -380,7 +381,8 @@ public class CardDisputes {
             """;
 
     private static final String DISPUTE_SELECT = """
-            select d.*, p.merchant_reference from card_disputes d join payments p on p.id = d.payment_id
+            select d.*, p.merchant_reference, p.environment
+            from card_disputes d join payments p on p.id = d.payment_id
             """;
 
     private static Refund refund(ResultSet rs, int n) throws SQLException {
@@ -401,6 +403,7 @@ public class CardDisputes {
                 DisputeStatus.valueOf(rs.getString("status")), rs.getString("note"),
                 rs.getObject("booking_id") != null, rs.getString("opened_by"),
                 rs.getTimestamp("opened_at").toInstant(), rs.getString("resolved_by"),
-                resolved == null ? null : resolved.toInstant());
+                resolved == null ? null : resolved.toInstant(),
+                ApiEnvironment.valueOf(rs.getString("environment")));
     }
 }

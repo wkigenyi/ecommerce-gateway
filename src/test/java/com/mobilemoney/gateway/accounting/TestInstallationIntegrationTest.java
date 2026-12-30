@@ -155,6 +155,24 @@ class TestInstallationIntegrationTest extends IntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1000,\"reason\":\"Returned\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.booked").value(true));
+
+        // Booked, and still a TEST one: the console labels it by its environment.
+        String dispute = parse(mvc.perform(post("/api/admin/payments/{id}/disputes", payment).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":2000,\"reason\":\"Not received\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.booked").value(true))
+                .andExpect(jsonPath("$.environment").value("TEST"))
+                .andReturn().getResponse().getContentAsString()).at("/id").asString();
+        portal(user(UserRole.MERCHANT, merchant), "/api/ui/portal/disputes")
+                .andExpect(jsonPath("$.items[0].environment").value("TEST"));
+        String admin = user(UserRole.ADMIN, null);
+        portal(admin, "/api/ui/admin/disputes?merchantId=" + merchant)
+                .andExpect(jsonPath("$.items[0].environment").value("TEST"));
+        portal(admin, "/api/ui/admin/disputes/" + dispute).andExpect(jsonPath("$.environment").value("TEST"));
+        mvc.perform(post("/api/admin/disputes/{id}/resolve", dispute).with(admin())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"WON\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.environment").value("TEST"));
     }
 
     @Test
