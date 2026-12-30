@@ -61,7 +61,7 @@ class AirtelMoneyProviderTest {
     @BeforeEach
     void setUp() {
         airtel.resetAll();
-        var config = new GatewayProperties.Airtel(true, airtel.baseUrl(), "UG", "UGX", null, null, null,
+        var config = new GatewayProperties.Airtel(true, airtel.baseUrl(), "UG", "UGX", null, null, null, false,
                 Duration.ofSeconds(1), Duration.ofSeconds(1));
         provider = new AirtelMoneyProvider(config, RestClient.builder(), JsonMapper.builder().build(),
                 Clock.systemUTC());

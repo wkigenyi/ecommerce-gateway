@@ -266,6 +266,10 @@ public record GatewayProperties(
             @DefaultValue("false") boolean enabled,
             @DefaultValue("3s") Duration completionDelay) {}
 
+    /**
+     * @param forTestPayments send TEST payments to MTN's sandbox even when the mock is on; the gateway then starts only
+     *                        with the sandbox's address and keys, and refuses LIVE MTN payments
+     */
     public record Mtn(
             @DefaultValue("false") boolean enabled,
             String baseUrl,
@@ -274,10 +278,12 @@ public record GatewayProperties(
             String subscriptionKey,
             String apiUser,
             String apiKey,
+            @DefaultValue("false") boolean forTestPayments,
             @DefaultValue("5s") Duration connectTimeout,
             /* Generous: MTN can be slow, and a timeout on request-to-pay leaves the payment uncertain. */
             @DefaultValue("30s") Duration readTimeout) {}
 
+    /** @param forTestPayments as for {@link Mtn}, with Airtel's UAT environment */
     public record Airtel(
             @DefaultValue("false") boolean enabled,
             String baseUrl,
@@ -286,6 +292,7 @@ public record GatewayProperties(
             String clientId,
             String clientSecret,
             String callbackHashKey,
+            @DefaultValue("false") boolean forTestPayments,
             @DefaultValue("5s") Duration connectTimeout,
             @DefaultValue("30s") Duration readTimeout) {}
 }

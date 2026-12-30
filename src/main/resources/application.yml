@@ -126,6 +126,8 @@ gateway:
       subscription-key: ${MTN_SUBSCRIPTION_KEY:}
       api-user: ${MTN_API_USER:}
       api-key: ${MTN_API_KEY:}
+      # Send TEST payments to MTN's sandbox although the mock is on. LIVE MTN payments are then refused.
+      for-test-payments: ${MTN_FOR_TEST_PAYMENTS:false}
       connect-timeout: 5s
       # A timeout on request-to-pay leaves the payment PENDING until a callback or status check resolves it.
       read-timeout: ${MTN_READ_TIMEOUT:30s}
@@ -139,6 +141,8 @@ gateway:
       client-secret: ${AIRTEL_CLIENT_SECRET:}
       # Optional: key used to verify the 'hash' on Airtel callbacks (callback auth).
       callback-hash-key: ${AIRTEL_CALLBACK_HASH_KEY:}
+      # As for MTN: TEST payments to Airtel's UAT environment although the mock is on.
+      for-test-payments: ${AIRTEL_FOR_TEST_PAYMENTS:false}
       connect-timeout: 5s
       read-timeout: ${AIRTEL_READ_TIMEOUT:30s}
     mtn-disbursement:

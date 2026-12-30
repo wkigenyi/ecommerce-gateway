@@ -789,6 +789,9 @@ number decides what happens (about 3 seconds later):
 
 MTN prefixes are `076`, `077` and `078`; Airtel prefixes are `070`, `074` and `075`.
 
+The gateway's operator can connect TEST payments for MTN or Airtel to that network's own sandbox instead. No real
+money moves there either, but the sandbox then decides the result, and the table above does not apply.
+
 ### Testing card payments
 
 With a TEST key, card payments go to the gateway's **mock card processor**. Its payment page is the

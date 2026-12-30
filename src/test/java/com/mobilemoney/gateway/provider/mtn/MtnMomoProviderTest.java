@@ -62,7 +62,7 @@ class MtnMomoProviderTest {
     @BeforeEach
     void setUp() {
         mtn.resetAll();
-        var config = new GatewayProperties.Mtn(true, mtn.baseUrl() + "/", "sandbox", "EUR", null, null, null,
+        var config = new GatewayProperties.Mtn(true, mtn.baseUrl() + "/", "sandbox", "EUR", null, null, null, false,
                 Duration.ofSeconds(1), Duration.ofSeconds(1));
         provider = new MtnMomoProvider(config, RestClient.builder(), JsonMapper.builder().build(), Clock.systemUTC());
         stubToken("token-1", 3600);

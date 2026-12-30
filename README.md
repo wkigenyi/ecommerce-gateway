@@ -230,7 +230,8 @@ and 12h; after that the delivery is `DEAD`.
 
 ## MTN MoMo
 
-LIVE-key payments, and TEST-key payments when the mock is disabled, go to the MTN Collections API.
+LIVE-key payments go to the MTN Collections API, and so do TEST-key payments when the mock is disabled or
+`MTN_FOR_TEST_PAYMENTS=true`.
 Aggregator merchants use the platform credentials (`MTN_*`). DIRECT merchants use their own, set with
 `PUT /api/admin/merchants/{id}/credentials/MTN`.
 
@@ -247,7 +248,10 @@ Aggregator merchants use the platform credentials (`MTN_*`). DIRECT merchants us
    # -> {"apiUser":"...","apiKey":"...","providerCallbackHost":"<host of PUBLIC_BASE_URL>"}
    ```
 4. Set `MTN_ENABLED=true`, `MTN_SUBSCRIPTION_KEY`, `MTN_API_USER` and `MTN_API_KEY`, then restart. To send
-   TEST-key payments to the sandbox instead of the mock, also set `MOCK_PROVIDER_ENABLED=false`.
+   TEST-key payments to the sandbox while Airtel stays simulated, also set `MTN_FOR_TEST_PAYMENTS=true`. The gateway
+   then starts only with the sandbox's address, target environment and keys, and refuses LIVE MTN payments, which
+   would look paid without any money moving. A DIRECT merchant needs its own sandbox keys. With the mock off
+   (`MOCK_PROVIDER_ENABLED=false`), all TEST payments go to the networks.
 
 The sandbox only accepts `EUR` (`MTN_CURRENCY=EUR`): amounts are sent unchanged with that currency. In production
 set `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX` and the production base URL.
@@ -263,7 +267,7 @@ set `MTN_TARGET_ENVIRONMENT=mtnuganda`, `MTN_CURRENCY=UGX` and the production ba
 
 ## Airtel Money
 
-Works like MTN: LIVE-key payments (and TEST-key payments with the mock disabled) to Airtel numbers go to the
+Works like MTN: LIVE-key payments (and TEST-key ones with the mock disabled or `AIRTEL_FOR_TEST_PAYMENTS=true`) to Airtel numbers go to the
 Airtel Money collections API. Aggregator merchants use `AIRTEL_*`; DIRECT merchants set their own with
 `PUT /api/admin/merchants/{id}/credentials/AIRTEL`.
 
@@ -274,7 +278,8 @@ Airtel Money collections API. Aggregator merchants use `AIRTEL_*`; DIRECT mercha
    callback URL from the portal, not from each request.
 3. Optional: enable callback authentication and set its key as `AIRTEL_CALLBACK_HASH_KEY` (or as
    `callbackHashKey` for DIRECT merchants). Callbacks without a valid `hash` are then refused with 401.
-4. Set `AIRTEL_ENABLED=true`, `AIRTEL_CLIENT_ID` and `AIRTEL_CLIENT_SECRET`, then restart.
+4. Set `AIRTEL_ENABLED=true`, `AIRTEL_CLIENT_ID` and `AIRTEL_CLIENT_SECRET`, then restart. To send TEST-key payments
+   to UAT while MTN stays simulated, also set `AIRTEL_FOR_TEST_PAYMENTS=true`; the same rules apply as for MTN.
 
 ### Behaviour
 
