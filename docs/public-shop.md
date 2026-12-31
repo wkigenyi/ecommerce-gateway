@@ -2,8 +2,8 @@
 
 Status (Jan 1, 2027): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
 `public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`).
-Of step 2 the plugin's part is built and tested too: orders, holds, payment. The shop's checkout and order page, and the
-gateway's limit per phone number, are not. Section 11 lists the choices still to confirm.
+Of step 2 the plugin's part (orders, holds, payment) and the shop's checkout and order page are built and tested too. The
+gateway's limit per phone number is not. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
