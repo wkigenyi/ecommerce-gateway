@@ -1,6 +1,7 @@
 # Public online shop: specification
 
-Status (Dec 31, 2026): agreed in outline, nothing built. Section 11 lists the choices still to confirm.
+Status (Dec 31, 2026): agreed in outline. The plugin's public catalogue (first part of step 1) is built and tested on
+its branch `public-catalogue`, not released. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
@@ -173,5 +174,6 @@ Work can start on the proposals; all but the first are settings.
 
 Checked on Dec 31, 2026: InvenTree 1.7.8 (the version on the server) has part tags and automatic allocation on sales
 orders; plugin 0.2.0 already serves a public address (its webhook) there; the gateway's sessions take a `returnUrl` and offer
-both methods. **Not checked yet:** changing tags through the API, automatic allocation from inside a plugin, and
-the speed of the catalogue with thousands of parts. Step 1 and step 2 each start with these.
+both methods. Tags can be changed through InvenTree's API. With 3,000 products a page takes
+about 0.2 seconds, and about 1 second when the catalogue is read again (at most every 30 seconds per process).
+**Not checked yet:** automatic allocation from inside a plugin. Step 2 starts with it.
