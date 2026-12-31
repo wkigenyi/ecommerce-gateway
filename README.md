@@ -520,7 +520,10 @@ also ends their UI session. Anyone holding `UI_CLIENT_TOKEN` can act as any user
 - **Public payer API** (`/api/public/**`, checkout links): `RATE_LIMIT_PUBLIC_PER_MINUTE` (120) per client IP,
   of which `RATE_LIMIT_PUBLIC_PAY_PER_MINUTE` (10) may start a payment, because each of those sends a PIN
   prompt to a phone. Giving up a card payment (`/abandon`) counts only against the first. A session also
-  starts at most `CHECKOUT_MAX_ATTEMPTS` (5) payments. The web UI server calls this API for the payer, must
+  starts at most `CHECKOUT_MAX_ATTEMPTS` (5) payments, and one phone number gets at most
+  `CHECKOUT_PROMPTS_PER_NUMBER` (5) prompts within `CHECKOUT_PROMPTS_WINDOW` (1h) from the links of all merchants
+  together, not counting approved ones: `429 CHECKOUT_NUMBER_LIMITED`. This one is counted in the database, so it holds
+  for all instances together. Payments that merchants start through their own API are not limited by it. The web UI server calls this API for the payer, must
   pass the payer's address in `X-Forwarded-For`, and must be a trusted proxy (below).
 - **Logins:** after `MAX_FAILED_LOGINS` (5) failures within 15 minutes, a username is locked for
   `LOGIN_LOCKOUT_DURATION` (15m), on the admin API and the web UI alike. While it is locked, the correct
@@ -611,6 +614,7 @@ A few settings can also be changed from the console (Settings), and apply at onc
 | Card smallest / largest payment | `CARD_MIN_AMOUNT`, `CARD_MAX_AMOUNT` |
 | Merchant API requests per minute (default per merchant) | `RATE_LIMIT_MERCHANT_API_PER_MINUTE` |
 | Checkout link expiry, payments per link | `CHECKOUT_DEFAULT_EXPIRY`, `CHECKOUT_MAX_ATTEMPTS` |
+| Checkout prompts per phone number | `CHECKOUT_PROMPTS_PER_NUMBER`, `CHECKOUT_PROMPTS_WINDOW` |
 | Card payment timeout, card status check interval | `CARD_PENDING_TIMEOUT`, `CARD_RETURN_CHECK_INTERVAL` |
 
 The environment variable stays the default. An admin's value (`PUT /api/admin/settings/{key}`) overrides it,

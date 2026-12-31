@@ -2,8 +2,8 @@
 
 Status (Jan 1, 2027): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
 `public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`).
-Of step 2 the plugin's part (orders, holds, payment) and the shop's checkout and order page are built and tested too. The
-gateway's limit per phone number is not. Section 11 lists the choices still to confirm.
+Of step 2 the plugin's part (orders, holds, payment) and the shop's checkout and order page, and the
+gateway's limit per phone number, are built and tested too. The staff app doesn't know online orders apart yet. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
@@ -123,9 +123,9 @@ shows that one on orders without an address, so it must never be a buyer's.
 
 | Risk | Limit (each can be changed) |
 | --- | --- |
-| Fake orders that empty the shelves | 3 unpaid orders per visitor and per phone number, 50 in the whole shop |
+| Fake orders that empty the shelves | 3 unpaid orders per phone number, 20 per visitor (many people on mobile data share one address), 50 in the whole shop |
 | Scripts | shop key, limits per visitor, a bot check on checkout if needed |
-| Payment prompts to strangers' phones | the gateway's: 5 tries per session, 10 payments a minute per address. **No limit per phone number exists yet**; see section 9 |
+| Payment prompts to strangers' phones | the gateway's: 5 tries per session, 10 payments a minute per address, and 5 unapproved prompts an hour per phone number, from all shops together |
 | Reading other people's orders | the order link has a long secret, worked out with InvenTree's own key and not stored; order numbers alone show nothing |
 
 Unpaid orders are counted from the orders themselves, so the limits hold with several workers and without redis. The
@@ -149,7 +149,7 @@ deployment with its own two values.
 - **Shop site:** a new repository. It takes over the product cards, cart and order summary of `inventree-ui`, on a public
   layout. Phones first; server-rendered product pages that search engines and WhatsApp previews can read.
 - **Staff app:** the *Show in online shop* switch, shop settings, a filter for online orders, reading the plugin's attempts.
-- **Gateway:** one addition, a limit on payment prompts **per phone number** on checkout pages. Useful for every merchant.
+- **Gateway:** one addition, a limit on payment prompts **per phone number** on checkout pages. Built; it protects every merchant's links.
 
 ## 10. Order of work
 

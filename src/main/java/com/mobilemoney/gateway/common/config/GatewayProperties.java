@@ -70,11 +70,15 @@ public record GatewayProperties(
      *                      only default is in application.yml ({@code CHECKOUT_PUBLIC_BASE_URL})
      * @param defaultExpiry how long a session takes new attempts when the merchant doesn't say
      * @param maxAttempts   payments one session may start
+     * @param promptsPerNumber prompts that all sessions together may send to one phone number within
+     *                      {@code promptsWindow}, not counting those that were approved
      */
     public record Checkout(
             String publicBaseUrl,
             @DefaultValue("15m") Duration defaultExpiry,
-            @DefaultValue("5") int maxAttempts) {}
+            @DefaultValue("5") int maxAttempts,
+            @DefaultValue("5") int promptsPerNumber,
+            @DefaultValue("1h") Duration promptsWindow) {}
 
     /** Reporting zone for the web UI: date filters and "today" totals use it. Timestamps are stored in UTC. */
     public record Dashboard(@DefaultValue("Africa/Kampala") ZoneId zone) {}

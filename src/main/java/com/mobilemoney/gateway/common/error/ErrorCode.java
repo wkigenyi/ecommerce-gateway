@@ -23,6 +23,8 @@ public enum ErrorCode {
     CHECKOUT_ALREADY_PAID(HttpStatus.CONFLICT),
     CHECKOUT_CLOSED(HttpStatus.GONE),
     CHECKOUT_ATTEMPTS_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
+    /** The phone number was asked to pay from checkout links too often lately. */
+    CHECKOUT_NUMBER_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
     CHECKOUT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
     CHECKOUT_METHOD_NOT_OFFERED(HttpStatus.BAD_REQUEST),
     PAYMENT_METHOD_NOT_ENABLED(HttpStatus.UNPROCESSABLE_CONTENT),

@@ -285,6 +285,10 @@ gateway:
     default-expiry: ${CHECKOUT_DEFAULT_EXPIRY:15m}
     # Payments one session may start (each sends a PIN prompt to whatever number was typed).
     max-attempts: ${CHECKOUT_MAX_ATTEMPTS:5}
+    # Prompts that all links together may send to one phone number within the window, so that nobody can flood a
+    # stranger's phone. Approved payments and simulated ones don't count.
+    prompts-per-number: ${CHECKOUT_PROMPTS_PER_NUMBER:5}
+    prompts-window: ${CHECKOUT_PROMPTS_WINDOW:1h}
   cards:
     # Card payments on checkout sessions, paid on a card processor's hosted page: the mock card processor,
     # on with the mock provider (providers.mock.enabled), for TEST keys only, and Flutterwave (providers.flutterwave).
