@@ -1,7 +1,7 @@
 # Public online shop: specification
 
-Status (Dec 31, 2026): agreed in outline. The plugin's public catalogue (first part of step 1) is built and tested on
-its branch `public-catalogue`, not released. Section 11 lists the choices still to confirm.
+Status (Dec 31, 2026): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
+`public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`). Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
