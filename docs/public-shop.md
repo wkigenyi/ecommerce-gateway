@@ -1,7 +1,9 @@
 # Public online shop: specification
 
-Status (Dec 31, 2026): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
-`public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`). Section 11 lists the choices still to confirm.
+Status (Jan 1, 2027): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
+`public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`).
+Of step 2 the plugin's part is built and tested too: orders, holds, payment. The shop's checkout and order page, and the
+gateway's limit per phone number, are not. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
@@ -73,9 +75,11 @@ shop site caches the catalogue for 60 seconds.
 ## 5. Checkout
 
 1. **The shopper enters** name, phone, optional email, and a delivery area with address, or pickup. No account.
-2. **The site sends** part ids, quantities, those details, and a checkout id. Never a price.
+2. **The site sends** part ids, quantities, those details, and a checkout id. Never a price, only
+   the total the shopper saw, to compare.
 3. **The plugin**, in one database transaction:
-   - locks the stock rows of the parts, reads prices and stock again, and answers `409` with a fresh quote if anything changed;
+   - waits for any other online order (InvenTree gives two orders made at once the same number), locks the stock rows of
+     the parts, reads prices and stock again, and answers `409` with a fresh quote if anything changed;
    - creates the sales order, its lines and the delivery fee, and issues it;
    - **holds the stock** by allocating it (section 6).
    The same checkout id returns the same order, however often it is sent.
@@ -93,7 +97,8 @@ plugin must write the attempt on the order **before** it asks the gateway, in th
 **Return address.** The plugin accepts only the staff app's address now. The connection gets a second one, for the shop.
 
 **Customers.** Orders go to one shared customer, "Online customer", with a contact and an address per order. A company
-per buyer would fill the business's customer list with strangers.
+per buyer would fill the business's customer list with strangers. Its main address says "Collected at the shop": InvenTree
+shows that one on orders without an address, so it must never be a buyer's.
 
 ## 6. Holding stock
 
@@ -121,13 +126,14 @@ per buyer would fill the business's customer list with strangers.
 | Fake orders that empty the shelves | 3 unpaid orders per visitor and per phone number, 50 in the whole shop |
 | Scripts | shop key, limits per visitor, a bot check on checkout if needed |
 | Payment prompts to strangers' phones | the gateway's: 5 tries per session, 10 payments a minute per address. **No limit per phone number exists yet**; see section 9 |
-| Reading other people's orders | the order link has a long random token, kept only as a hash; order numbers alone show nothing |
+| Reading other people's orders | the order link has a long secret, worked out with InvenTree's own key and not stored; order numbers alone show nothing |
 
 Unpaid orders are counted from the orders themselves, so the limits hold with several workers and without redis. The
 visitor's address is kept only as a keyed hash.
 
 **Personal data.** The shop collects names, phones and addresses, so it needs a privacy notice, and a rule for how long
-the details of unpaid orders are kept. Proposed: 30 days.
+the details of unpaid orders are kept. Built: deleted 30 days after the order is cancelled, and never written to
+InvenTree's history of changes.
 
 ## 8. Settings
 
@@ -176,4 +182,8 @@ Checked on Dec 31, 2026: InvenTree 1.7.8 (the version on the server) has part ta
 orders; plugin 0.2.0 already serves a public address (its webhook) there; the gateway's sessions take a `returnUrl` and offer
 both methods. Tags can be changed through InvenTree's API. With 3,000 products a page takes
 about 0.2 seconds, and about 1 second when the catalogue is read again (at most every 30 seconds per process).
-**Not checked yet:** automatic allocation from inside a plugin. Step 2 starts with it.
+
+Checked on Jan 1, 2027, with InvenTree 1.7.8 on PostgreSQL and four server processes: six buyers at once for the last item, eight
+times, one order each time; InvenTree's worker freed the stock of 16 unpaid orders. With this gateway (simulated mobile
+money) and the staff app: an order was paid after one declined try, and the payment was recorded with no page open.
+**Not checked yet:** cards, https, a real network's prompt, and a payment that comes after its order was cancelled.
