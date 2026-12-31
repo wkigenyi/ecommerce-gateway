@@ -3,7 +3,8 @@
 Status (Jan 1, 2027): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
 `public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`).
 Of step 2 the plugin's part (orders, holds, payment) and the shop's checkout and order page, and the
-gateway's limit per phone number, are built and tested too. The staff app tells online orders apart: a sign and a filter in its list, and the buyer, the delivery and the hold on the order. Section 11 lists the choices still to confirm.
+gateway's limit per phone number, are built and tested too. The staff app tells online orders apart: a sign and a filter in its list, and the buyer, the delivery and the hold on the order.
+Of step 3, tracking, emails to buyers and the delivery areas in the staff app are built. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
@@ -132,7 +133,8 @@ Unpaid orders are counted from the orders themselves, so the limits hold with se
 visitor's address is kept only as a keyed hash.
 
 **Personal data.** The shop collects names, phones and addresses, so it needs a privacy notice, and a rule for how long
-the details of unpaid orders are kept. Built: deleted 30 days after the order is cancelled, and never written to
+the details of unpaid orders are kept. InvenTree keeps a copy of every email it sends, with the address and the order's
+link. Built: details are deleted 30 days after the order is cancelled, and never written to
 InvenTree's history of changes.
 
 ## 8. Settings
@@ -160,6 +162,8 @@ deployment with its own two values.
    recorded with every browser closed.
 3. **Deliver.** Tracking on the order page (paid, being prepared, sent, delivered), email confirmations through
    InvenTree's mail settings, delivery areas in the staff app.
+   Emails go out when an order is paid, when a shipment is sent, and when it is cancelled after it was paid. None before a
+   payment: anyone can type anyone's address, so the shop would mail strangers.
 4. **Later.** Accounts and order history, SMS, several images per product, variants as options, discount codes.
 
 The shop runs on a TEST key until all of step 2 passes.
@@ -186,4 +190,6 @@ about 0.2 seconds, and about 1 second when the catalogue is read again (at most 
 Checked on Jan 1, 2027, with InvenTree 1.7.8 on PostgreSQL and four server processes: six buyers at once for the last item, eight
 times, one order each time; InvenTree's worker freed the stock of 16 unpaid orders. With this gateway (simulated mobile
 money) and the staff app: an order was paid after one declined try, and the payment was recorded with no page open.
-**Not checked yet:** cards, https, a real network's prompt, and a payment that comes after its order was cancelled.
+With InvenTree's worker and a mail server that only collects: buyers got each email once, within 5 seconds, and the order's
+page went from paid to delivered with the shipment.
+**Not checked yet:** a real mail server, cards, https, a real network's prompt, and a payment that comes after its order was cancelled.
