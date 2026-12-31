@@ -3,7 +3,7 @@
 Status (Jan 1, 2027): agreed in outline. Step 1 is built and tested, not released: the plugin's catalogue (its branch
 `public-catalogue`), the staff app's switch (`online-shop-switch`) and the shop site up to the cart (`inventree-shop`).
 Of step 2 the plugin's part (orders, holds, payment) and the shop's checkout and order page, and the
-gateway's limit per phone number, are built and tested too. The staff app doesn't know online orders apart yet. Section 11 lists the choices still to confirm.
+gateway's limit per phone number, are built and tested too. The staff app tells online orders apart: a sign and a filter in its list, and the buyer, the delivery and the hold on the order. Section 11 lists the choices still to confirm.
 
 ## 1. What we want
 
