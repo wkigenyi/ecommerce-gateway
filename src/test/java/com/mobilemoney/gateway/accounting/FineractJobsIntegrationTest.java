@@ -98,6 +98,9 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     @Autowired
     AccountingCheckResults checks;
 
+    @Autowired
+    BookingLinesJob linesJob;
+
     @BeforeEach
     void setUp() {
         fineract.resetAll();
@@ -325,10 +328,17 @@ class FineractJobsIntegrationTest extends IntegrationTest {
 
     /** Five successful batch responses: the deposit's resourceId is {@code tx}. */
     private static String okBatch(long tx) {
+        return okBatch(tx, null, null);
+    }
+
+    /** The same, naming the fee's and the VAT's transactions (the answers to requests 3 and 5). */
+    private static String okBatch(long tx, Integer feeTx, Integer vatTx) {
         StringBuilder sb = new StringBuilder("[{\"requestId\":1,\"statusCode\":200,\"headers\":[],\"body\":"
                 + "\"{\\\"resourceId\\\":" + tx + "}\"}");
         for (int i = 2; i <= 5; i++) {
-            sb.append(",{\"requestId\":").append(i).append(",\"statusCode\":200,\"headers\":[],\"body\":\"{}\"}");
+            Integer charge = i == 3 ? feeTx : i == 5 ? vatTx : null;
+            sb.append(",{\"requestId\":").append(i).append(",\"statusCode\":200,\"headers\":[],\"body\":\"{")
+                    .append(charge == null ? "" : "\\\"transactionId\\\":\\\"" + charge + "\\\"").append("}\"}");
         }
         return sb.append("]").toString();
     }
@@ -495,6 +505,122 @@ class FineractJobsIntegrationTest extends IntegrationTest {
     private String newUser(UserRole role, UUID merchantId) {
         return users.create("fj-" + UUID.randomUUID().toString().substring(0, 8), "correct-password", role,
                 merchantId).getId().toString();
+    }
+
+    // --- from a Fineract line to the payments behind it ---
+
+    @Test
+    void aFineractLineLeadsToThePaymentsBehindIt() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 71);
+        UUID first = entry(shop, "MTN", CLOSED_DAY, 5_000, 150, 27);
+        entry(shop, "MTN", CLOSED_DAY, 3_000, 90, 16);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(710_001, 710_002, 710_003))));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        String key = booking(first).key();
+        String admin = newUser(UserRole.ADMIN, null);
+        accountInFineract(71, line(710_004, "Withdrawal", 500, null), line(710_003, "Pay Charge", 43, null),
+                line(710_002, "Pay Charge", 240, null), line(710_001, "Deposit", 8_000, key));
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].origin").value("OTHER"))
+                .andExpect(jsonPath("$.items[0].bookingKey").doesNotExist())
+                .andExpect(jsonPath("$.items[1].origin").value("GATEWAY"))
+                .andExpect(jsonPath("$.items[1].bookingKey").value(key))
+                .andExpect(jsonPath("$.items[1].part").value("VAT"))
+                .andExpect(jsonPath("$.items[2].part").value("FEE"))
+                .andExpect(jsonPath("$.items[3].part").value("AMOUNT"))
+                .andExpect(jsonPath("$.items[3].bookingKind").value("AGGREGATOR_PAYMENT"));
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings/{key}", key)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.merchantCode").value(shop.code()))
+                .andExpect(jsonPath("$.fineractAccountNo").value("0000000071"))
+                .andExpect(jsonPath("$.payments").value(2))
+                .andExpect(jsonPath("$.net").value(7_717))
+                .andExpect(jsonPath("$.source.type").value("PAYMENTS"))
+                .andExpect(jsonPath("$.linesUnclear").value(false))
+                .andExpect(jsonPath("$.lines[0].amount").value(8_000))
+                .andExpect(jsonPath("$.lines[0].transactionId").value(710_001))
+                .andExpect(jsonPath("$.lines[1].amount").value(-240))
+                .andExpect(jsonPath("$.lines[1].transactionId").value(710_002))
+                .andExpect(jsonPath("$.lines[2].transactionId").value(710_003));
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings/{key}/payments", key)
+                        .param("size", "1")))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].paymentId").value(first.toString()))
+                .andExpect(jsonPath("$.items[0].net").value(4_823));
+        String csv = mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings/{key}/payments.csv", key)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines()).hasSize(3);
+        assertThat(csv).contains(first + ",job-").contains(",5000,150,27,4823,UGX");
+
+        // Pasted from Fineract: the external id, a transaction id, or the id its journal entries show.
+        for (String q : new String[] {key, "710002", " S710002 "}) {
+            mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings").param("q", q)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].key").value(key));
+        }
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings").param("q", "710004")))
+                .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings/nothing")))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(newUser(UserRole.MERCHANT, merchant), MockMvcRequestBuilders.get("/api/ui/admin/bookings/{key}", key)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void theFeeLinesOfOlderBookingsAreFoundOrLeftUnclear() throws Exception {
+        TestMerchant shop = newMerchant("AGGREGATOR", "TEST");
+        UUID merchant = onlyDue(shop);
+        openSettlementAccount(merchant, 72);
+        // Booked without the fee's transaction id, as before it was kept.
+        UUID older = entry(shop, "MTN", CLOSED_DAY.minusDays(1), 5_000, 150, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(720_001))));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        UUID mixedUp = entry(shop, "MTN", CLOSED_DAY, 3_000, 90, 0);
+        fineract.stubFor(WireMock.post(urlEqualTo(BATCH)).willReturn(okJson(okBatch(720_003))));
+        assertThat(postingJob.runOnce()).isEqualTo(1);
+        String admin = newUser(UserRole.ADMIN, null);
+        // After the second deposit something else comes first, so which charge is its fee is not certain.
+        accountInFineract(72, line(720_005, "Pay Charge", 90, null), line(720_004, "Pay Charge", 70, null),
+                line(720_003, "Deposit", 3_000, booking(mixedUp).key()), line(720_002, "Pay Charge", 150, null),
+                line(720_001, "Deposit", 5_000, booking(older).key()));
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)))
+                .andExpect(jsonPath("$.items[3].origin").value("UNCLEAR"));
+
+        assertThat(linesJob.runOnce()).isEqualTo(1);
+
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/merchants/{id}/fineract-transactions", merchant)))
+                .andExpect(jsonPath("$.items[0].origin").value("UNCLEAR"))
+                .andExpect(jsonPath("$.items[1].origin").value("OTHER"))
+                .andExpect(jsonPath("$.items[3].origin").value("GATEWAY"))
+                .andExpect(jsonPath("$.items[3].bookingKey").value(booking(older).key()));
+        mvc.perform(as(admin, MockMvcRequestBuilders.get("/api/ui/admin/bookings/{key}", booking(mixedUp).key())))
+                .andExpect(jsonPath("$.linesUnclear").value(true))
+                .andExpect(jsonPath("$.lines[1].transactionId").doesNotExist());
+        // Settled either way: the account is not read again.
+        fineract.resetRequests();
+        assertThat(linesJob.runOnce()).isZero();
+        fineract.verify(0, WireMock.getRequestedFor(WireMock.urlPathEqualTo("/api/v1/savingsaccounts/72/transactions/search")));
+    }
+
+    /** The account's transactions, newest first, whatever page is asked for. */
+    private void accountInFineract(long accountId, String... lines) {
+        fineract.stubFor(get(WireMock.urlPathEqualTo("/api/v1/savingsaccounts/" + accountId + "/transactions/search"))
+                .willReturn(okJson("{\"total\":" + lines.length + ",\"content\":[" + String.join(",", lines) + "]}")));
+    }
+
+    private static String line(long id, String type, long amount, String externalId) {
+        return "{\"id\":" + id + ",\"transactionType\":{\"value\":\"" + type + "\"},\"entryType\":\""
+                + (type.equals("Deposit") ? "CREDIT" : "DEBIT") + "\",\"date\":[2026,11,22],\"amount\":" + amount
+                + (externalId == null ? "" : ",\"externalId\":\"" + externalId + "\"") + "}";
     }
 
     // --- gateway <-> Fineract check ---

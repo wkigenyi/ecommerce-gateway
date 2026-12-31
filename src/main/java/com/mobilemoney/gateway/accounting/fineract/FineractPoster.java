@@ -51,6 +51,13 @@ public class FineractPoster {
         }
     }
 
+    /**
+     * The Fineract transactions a booking made. {@code transactionId}: the deposit or withdrawal, or the last fee
+     * payment of a fee-only booking. {@code feeTransactionId} and {@code vatTransactionId}: the charge payments; null
+     * when there was none, or when Fineract did not say (an earlier attempt booked it and its answer was lost).
+     */
+    public record Posted(Long transactionId, Long feeTransactionId, Long vatTransactionId) {}
+
     static final int MAX_KEY = 42;
     private static final String TURN_OFF = "Turn maker-checker off in Fineract for savings deposits, withdrawals and "
             + "charges, then retry";
@@ -62,11 +69,11 @@ public class FineractPoster {
     }
 
     /**
-     * Books it. Returns the Fineract id of the deposit (or withdrawal) transaction, or of the last fee payment for a
-     * fee-only booking, or null when there was nothing to book. Throws {@link FineractException} when Fineract refuses or
-     * cannot be reached ({@link FineractException#retryable()} says which).
+     * Books it. Returns the Fineract transactions it made, all null when there was nothing to book. Throws
+     * {@link FineractException} when Fineract refuses or cannot be reached ({@link FineractException#retryable()} says
+     * which).
      */
-    public Long post(Booking b, FineractCatalog catalog) {
+    public Posted post(Booking b, FineractCatalog catalog) {
         if (b.key().length() > (b.withdrawal() ? MAX_KEY - 3 : MAX_KEY)) {
             // Fineract stores an Idempotency-Key (key + ":deposit" etc.) in 50 characters.
             throw new IllegalArgumentException("Booking key longer than " + MAX_KEY + " characters: " + b.key());
@@ -88,10 +95,12 @@ public class FineractPoster {
             requests.add(new BatchRequest(depositRequest, null, "POST", account + "/transactions?command=" + command,
                     body, b.key() + ":" + command));
         }
-        addCharge(requests, account, catalog.charge(b.feeCharge()), b.fee(), date, b.key() + ":fee");
-        addCharge(requests, account, catalog.charge(FeeCharge.VAT_ON_FEES), b.vat(), date, b.key() + ":vat");
+        Integer feeRequest = addCharge(requests, account, catalog.charge(b.feeCharge()), b.fee(), date,
+                b.key() + ":fee");
+        Integer vatRequest = addCharge(requests, account, catalog.charge(FeeCharge.VAT_ON_FEES), b.vat(), date,
+                b.key() + ":vat");
         if (requests.isEmpty()) {
-            return null;
+            return new Posted(null, null, null);
         }
 
         List<BatchResponse> responses = fineract.batch(requests);
@@ -112,7 +121,7 @@ public class FineractPoster {
                 // Booked by an earlier attempt whose response was lost; the batch rolled back, nothing doubled.
                 JsonNode existing = fineract.get("/" + account + "/transactions/external-id/" + b.key());
                 log.info("Fineract: {} was already booked (transaction {})", b.key(), existing.path("id").asLong());
-                return existing.path("id").asLong();
+                return new Posted(existing.path("id").asLong(), null, null);
             }
             throw new FineractException("Fineract refused booking " + b.key() + " (request " + r.requestId() + "): "
                     + message, r.status(), r.body() == null ? "" : r.body().toString());
@@ -121,18 +130,22 @@ public class FineractPoster {
             throw new FineractException("Fineract answered " + responses.size() + " of " + requests.size()
                     + " requests for booking " + b.key(), 500, "");
         }
+        Long fee = chargeTransaction(responses, feeRequest);
+        Long vat = chargeTransaction(responses, vatRequest);
         if (depositRequest != null) {
-            return responseFor(responses, depositRequest).path("resourceId").asLong();
+            return new Posted(responseFor(responses, depositRequest).path("resourceId").asLong(), fee, vat);
         }
-        JsonNode last = responses.getLast().body();
-        return last == null ? null : Long.valueOf(last.path("transactionId").asString("0"));
+        return new Posted(vatRequest != null ? vat : fee, fee, vat);
     }
 
-    /** Adds a charge of {@code amount} and pays it at once (two requests, the second referring to the first). */
-    private static void addCharge(List<BatchRequest> requests, String account, long chargeId, long amount,
-                                  String date, String key) {
+    /**
+     * Adds a charge of {@code amount} and pays it at once (two requests, the second referring to the first). Returns
+     * the id of the paying request, or null when there is nothing to charge.
+     */
+    private static Integer addCharge(List<BatchRequest> requests, String account, long chargeId, long amount,
+                                     String date, String key) {
         if (amount <= 0) {
-            return;
+            return null;
         }
         Map<String, Object> add = dated(date, "dueDate");
         add.put("chargeId", chargeId);
@@ -143,6 +156,16 @@ public class FineractPoster {
         pay.put("amount", amount);
         requests.add(new BatchRequest(addId + 1, addId, "POST", account + "/charges/$.resourceId?command=paycharge",
                 pay, key + "-pay"));
+        return addId + 1;
+    }
+
+    /** The savings transaction a charge payment made, or null if there was none or Fineract did not name it. */
+    private static Long chargeTransaction(List<BatchResponse> responses, Integer payRequest) {
+        if (payRequest == null) {
+            return null;
+        }
+        String id = responseFor(responses, payRequest).path("transactionId").asString("");
+        return id.isBlank() ? null : Long.valueOf(id);
     }
 
     private static Map<String, Object> dated(String date, String field) {

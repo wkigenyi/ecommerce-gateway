@@ -355,7 +355,10 @@ to us).
 - UI: `GET /api/ui/admin/merchants/{id}/balances`, `GET /api/ui/portal/balances` (every account),
   `GET .../statement?product=&from=&to=&page=&size=` (one line per payment, with totals), and for admins
   `GET /api/ui/admin/merchants/{id}/fineract-transactions?product=&page=&size=` (the account as Fineract has
-  it, read on demand).
+  it, read on demand, each line with the booking that made it).
+- Bookings, for admins (also under `/api/ui/admin`): `GET /api/admin/bookings/{key}` (what one stands for),
+  `GET .../{key}/payments` and `.../payments.csv` (the payments behind it), and `GET /api/admin/bookings?q=` to find one by
+  its key (the external id in Fineract) or a Fineract transaction id.
 
 ## Billing (direct merchants)
 

@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mobilemoney.gateway.accounting.AccountingEntries.Kind;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.PaymentChannel;
 import com.mobilemoney.gateway.accounting.fineract.AccountingSetup.SavingsProduct;
+import com.mobilemoney.gateway.accounting.fineract.FineractPoster;
 import com.mobilemoney.gateway.provider.ProviderCode;
 
 /**
@@ -316,14 +317,17 @@ public class AccountingBookings {
     }
 
     @Transactional
-    public void markPosted(long id, Long fineractTransactionId) {
+    public void markPosted(long id, FineractPoster.Posted tx) {
         jdbc.sql("""
                         update accounting_bookings
                         set status = 'POSTED', attempts = attempts + 1, last_error = null,
-                            fineract_transaction_id = :tx, posted_at = :now
+                            fineract_transaction_id = :tx, fee_transaction_id = :feeTx,
+                            vat_transaction_id = :vatTx, posted_at = :now
                         where id = :id
                         """)
-                .param("tx", fineractTransactionId)
+                .param("tx", tx.transactionId())
+                .param("feeTx", tx.feeTransactionId())
+                .param("vatTx", tx.vatTransactionId())
                 .param("now", Timestamp.from(clock.instant()))
                 .param("id", id)
                 .update();

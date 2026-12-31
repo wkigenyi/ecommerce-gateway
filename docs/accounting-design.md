@@ -169,6 +169,12 @@ shows one line per day and provider.
   Anything booked in Fineract by hand (payouts, adjustments) shows at the next read.
 - Statements come from the gateway, one line per payment (Fineract has one line per day and provider). Admins
   can also see the account as Fineract has it, read on demand.
+- *As built (V30):* every line on that account leads to what is behind it. A deposit or withdrawal is known by its
+  external id (the booking key). Fee and VAT lines have none, so the booking keeps their transaction ids
+  (`fee_transaction_id`, `vat_transaction_id`) from Fineract's answer. For bookings posted before that, or whose answer
+  was lost, `BookingLinesJob` finds them by position, amount and date (a booking's charges come right after its deposit),
+  and marks the booking `lines_unclear` rather than guess. Admins open a booking's payments, export them, or find it by
+  external id or transaction id (`/api/admin/bookings`).
 
 ### 4.4 Retiring `ledger_entries`
 
@@ -318,6 +324,10 @@ settings put back). One booking per payment would reach seconds per payment with
 
 *Decision:* one booking per merchant account, provider and day (about three Fineract transactions per account per
 day, ~1,100 a year). The cost is that Fineract trails by up to a day; the gateway covers it with live balances (4.3).
+
+*Asked again (2026-12-31):* the team proposed booking each transaction on its own, to make reconciliation easier. The
+need was tracing a Fineract line to its transactions in the console, so day bookings stay and the console opens the
+payments behind each line (4.3).
 
 *Alternative paths*, if the day booking stops being enough or the lag becomes a problem:
 - **Shorter periods** (hourly bookings): less lag, ~24x more transactions. Only the close rule and the key change.

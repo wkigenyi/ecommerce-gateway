@@ -236,12 +236,12 @@ public class AccountingPostingJob {
             // A withdrawal is always alone in its batch (its fee 0): Fineract does not roll one back (Q9).
             var booking = new FineractPoster.Booking(b.key(), account.fineractAccountId(), deposit ? b.amount() : 0,
                     deposit ? channel(b) : null, receipt, feeCharge, b.fee(), b.vat(), date, b.kind().withdrawal());
-            Long tx = poster.post(booking, catalog);
+            FineractPoster.Posted tx = poster.post(booking, catalog);
             bookings.markPosted(b.id(), tx);
             posted.increment();
             readBalance(account);
             log.info("Posted {} in Fineract ({} payments, amount {}, fee {}, VAT {}, transaction {})", b.key(),
-                    b.paymentCount(), b.amount(), b.fee(), b.vat(), tx);
+                    b.paymentCount(), b.amount(), b.fee(), b.vat(), tx.transactionId());
             return true;
         } catch (FineractException e) {
             failed(b, e.getMessage(), e.retryable(), e.held());

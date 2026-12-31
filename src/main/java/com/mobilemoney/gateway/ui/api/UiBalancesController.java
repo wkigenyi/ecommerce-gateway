@@ -2,6 +2,7 @@ package com.mobilemoney.gateway.ui.api;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -13,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mobilemoney.gateway.accounting.AccountingEntries;
+import com.mobilemoney.gateway.accounting.BookingLines;
 import com.mobilemoney.gateway.accounting.CardDisputes;
 import com.mobilemoney.gateway.accounting.CardReleases;
 import com.mobilemoney.gateway.accounting.MerchantAccounts;
@@ -46,19 +49,34 @@ class UiBalancesController {
                          MerchantStatements.Totals totals) {}
 
     record FineractTransactionsView(SavingsProduct product, String fineractAccountNo,
-                                    List<FineractAccounts.Transaction> items, int page, int size, long total) {}
+                                    List<FineractLine> items, int page, int size, long total) {}
+
+    /**
+     * A line as Fineract has it, and where it comes from. {@code bookingKey}, {@code bookingKind} and {@code part}
+     * only when {@code origin} is GATEWAY.
+     */
+    record FineractLine(long id, LocalDate date, String type, long amount, long runningBalance, String externalId,
+                        String paymentType, String receiptNumber, boolean reversed, BookingLines.Origin origin,
+                        String bookingKey, AccountingEntries.Kind bookingKind, BookingLines.Part part) {
+        static FineractLine of(FineractAccounts.Transaction t, BookingLines.Source s) {
+            return new FineractLine(t.id(), t.date(), t.type(), t.amount(), t.runningBalance(), t.externalId(),
+                    t.paymentType(), t.receiptNumber(), t.reversed(), s.origin(), s.bookingKey(), s.kind(), s.part());
+        }
+    }
 
     private final MerchantBalances balances;
     private final MerchantStatements statements;
     private final MerchantAccounts accounts;
     private final MerchantService merchants;
     private final ObjectProvider<FineractAccounts> fineract;
+    private final BookingLines bookingLines;
     private final CardReleases cardReleases;
     private final CardDisputes cardDisputes;
 
     UiBalancesController(MerchantBalances balances, MerchantStatements statements, MerchantAccounts accounts,
                          MerchantService merchants, ObjectProvider<FineractAccounts> fineract,
-                         CardReleases cardReleases, CardDisputes cardDisputes) {
+                         CardReleases cardReleases, CardDisputes cardDisputes, BookingLines bookingLines) {
+        this.bookingLines = bookingLines;
         this.cardReleases = cardReleases;
         this.cardDisputes = cardDisputes;
         this.balances = balances;
@@ -125,7 +143,7 @@ class UiBalancesController {
         return statement(user.merchantId(), product, from, to, page, size, false);
     }
 
-    /** The account's transactions as Fineract has them (one line per day and provider), newest first. */
+    /** The account's transactions as Fineract has them, newest first, each with the booking that made it. */
     @GetMapping("/admin/merchants/{id}/fineract-transactions")
     FineractTransactionsView fineractTransactions(@PathVariable UUID id,
                                                   @RequestParam(defaultValue = "MERCHANT_SETTLEMENT")
@@ -147,8 +165,9 @@ class UiBalancesController {
         int s = Math.clamp(size, 1, MAX_PAGE_SIZE);
         try {
             FineractAccounts.TransactionPage found = reader.transactions(account.fineractAccountId(), p * s, s);
-            return new FineractTransactionsView(product, account.fineractAccountNo(), found.items(), p, s,
-                    found.total());
+            Map<Long, BookingLines.Source> sources = bookingLines.sources(id, product, found.items());
+            return new FineractTransactionsView(product, account.fineractAccountNo(), found.items().stream()
+                    .map(t -> FineractLine.of(t, sources.get(t.id()))).toList(), p, s, found.total());
         } catch (FineractException e) {
             throw new ApiException(ErrorCode.ACCOUNTING_UNAVAILABLE, "Fineract did not answer: " + e.getMessage());
         }

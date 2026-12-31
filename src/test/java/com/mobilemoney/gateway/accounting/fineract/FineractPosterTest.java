@@ -68,10 +68,10 @@ class FineractPosterTest {
     void booksAnAggregatorPaymentAsDepositFeeAndVat() {
         fineract.stubFor(post(urlEqualTo(BATCH)).willReturn(okJson(ok(5))));
 
-        Long tx = poster.post(new FineractPoster.Booking("pay-1", 4, 50_000, PaymentChannel.MTN_COLLECTION, "ref-1",
+        var tx = poster.post(new FineractPoster.Booking("pay-1", 4, 50_000, PaymentChannel.MTN_COLLECTION, "ref-1",
                 FeeCharge.COLLECTION_FEE, 1_500, 270, DAY), catalog);
 
-        assertThat(tx).isEqualTo(101);
+        assertThat(tx).isEqualTo(new FineractPoster.Posted(101L, 103L, 105L));
         fineract.verify(postRequestedFor(urlEqualTo(BATCH))
                 .withRequestBody(matchingJsonPath("$.length()", equalTo("5")))
                 .withRequestBody(matchingJsonPath("$[0].relativeUrl", equalTo("savingsaccounts/4/transactions?command=deposit")))
@@ -94,10 +94,10 @@ class FineractPosterTest {
     void booksADirectFeeWithoutDeposit() {
         fineract.stubFor(post(urlEqualTo(BATCH)).willReturn(okJson(ok(2))));
 
-        Long tx = poster.post(new FineractPoster.Booking("fee-1", 3, 0, null, null, FeeCharge.PLATFORM_FEE, 250, 0,
+        var tx = poster.post(new FineractPoster.Booking("fee-1", 3, 0, null, null, FeeCharge.PLATFORM_FEE, 250, 0,
                 DAY), catalog);
 
-        assertThat(tx).isEqualTo(102);
+        assertThat(tx).isEqualTo(new FineractPoster.Posted(102L, 102L, null));
         fineract.verify(postRequestedFor(urlEqualTo(BATCH))
                 .withRequestBody(matchingJsonPath("$.length()", equalTo("2")))
                 .withRequestBody(matchingJsonPath("$[0].relativeUrl", equalTo("savingsaccounts/3/charges"))));
@@ -106,7 +106,7 @@ class FineractPosterTest {
     @Test
     void nothingToBookSendsNothing() {
         assertThat(poster.post(new FineractPoster.Booking("fee-2", 3, 0, null, null, FeeCharge.PLATFORM_FEE, 0, 0,
-                DAY), catalog)).isNull();
+                DAY), catalog)).isEqualTo(new FineractPoster.Posted(null, null, null));
         fineract.verify(0, postRequestedFor(urlEqualTo(BATCH)));
     }
 
@@ -120,7 +120,8 @@ class FineractPosterTest {
                 .willReturn(okJson("{\"id\":77,\"amount\":50000}")));
 
         assertThat(poster.post(new FineractPoster.Booking("pay-1", 4, 50_000, PaymentChannel.MTN_COLLECTION, null,
-                FeeCharge.COLLECTION_FEE, 1_500, 0, DAY), catalog)).isEqualTo(77);
+                FeeCharge.COLLECTION_FEE, 1_500, 0, DAY), catalog))
+                .isEqualTo(new FineractPoster.Posted(77L, null, null));
     }
 
     @Test
@@ -166,12 +167,12 @@ class FineractPosterTest {
                 .isInstanceOfSatisfying(FineractException.class, e -> assertThat(e.retryable()).isTrue());
     }
 
-    /** {@code n} successful responses: the deposit (or first) has resourceId 101, fee payments transactionId 102. */
+    /** {@code n} successful responses: the deposit has resourceId 101, a fee payment transactionId 100 + its request. */
     private static String ok(int n) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 1; i <= n; i++) {
             String body = i == 1 && n == 5 ? "{\\\"resourceId\\\":101}"
-                    : "{\\\"resourceId\\\":9,\\\"transactionId\\\":\\\"102\\\"}";
+                    : "{\\\"resourceId\\\":9,\\\"transactionId\\\":\\\"" + (100 + i) + "\\\"}";
             sb.append(i > 1 ? "," : "").append("{\"requestId\":").append(i)
                     .append(",\"statusCode\":200,\"headers\":[],\"body\":\"").append(body).append("\"}");
         }

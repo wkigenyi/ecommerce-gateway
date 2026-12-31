@@ -13,7 +13,13 @@ public class FineractAccounts {
 
     /** One Fineract savings transaction. {@code amount} is signed: credits positive, debits negative. */
     public record Transaction(long id, LocalDate date, String type, long amount, long runningBalance,
-                              String externalId, String paymentType, String receiptNumber, boolean reversed) {}
+                              String externalId, String paymentType, String receiptNumber, boolean reversed) {
+
+        /** A paid charge (our fees and VAT are charges), by the name Fineract gives the type. */
+        public boolean charge() {
+            return "Pay Charge".equals(type);
+        }
+    }
 
     public record TransactionPage(long total, List<Transaction> items) {}
 
