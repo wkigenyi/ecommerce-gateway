@@ -132,7 +132,8 @@ shows that one on orders without an address, so it must never be a buyer's.
 Unpaid orders are counted from the orders themselves, so the limits hold with several workers and without redis. The
 visitor's address is kept only as a keyed hash.
 
-**Personal data.** The shop collects names, phones and addresses, so it needs a privacy notice, and a rule for how long
+**Personal data.** The shop collects names, phones and addresses, so it has a privacy notice (the
+business's own text from the plugin's page, otherwise a standard one that still needs a legal check), and a rule for how long
 the details of unpaid orders are kept. InvenTree keeps a copy of every email it sends, with the address and the order's
 link. Built: details are deleted 30 days after the order is cancelled, and never written to
 InvenTree's history of changes.

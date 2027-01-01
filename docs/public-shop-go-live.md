@@ -18,8 +18,8 @@ The payer page (`mobile-money-ui`) already has what it needs on its `main`.
 - [ ] Delivery areas with their fees, and whether buyers can collect, and where.
 - [ ] Phone and email shown to buyers. Replies to the shop's emails go to that address.
 - [ ] Who packs and sends online orders, and who gives money back.
-- [ ] **A privacy notice.** The shop takes names, phones and addresses and has no such page yet. Needed before part 7: the
-      text is the business's, the page still has to be built.
+- [ ] **The privacy notice.** The shop has a standard text at `/privacy` that says what the software does. Have someone who knows
+      the law check it, and add what only the business knows, such as how long paid orders are kept. Needed before part 7.
 
 ## 1. Gateway
 
@@ -121,7 +121,7 @@ sandbox and need its own test numbers.
 
 ## 7. Real money
 
-- [ ] Everything in part 5 passed, and the privacy notice is on the site.
+- [ ] Everything in part 5 passed, and the checked privacy notice is on the site: the plugin's page, **Privacy notice**.
 - [ ] The gateway is ready for LIVE payments: its README, *Production checklist*. It needs the providers' production keys and
       **a new database**, because one that booked TEST payments has test money in its balances.
 - [ ] The merchant is approved for LIVE and has a LIVE key.
