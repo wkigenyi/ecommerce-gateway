@@ -99,11 +99,14 @@ public class CheckoutService {
 
     private final BookedPayments booked;
 
+    private final PromptLimit promptLimit;
+
     public CheckoutService(CheckoutSessionRepository sessions, PaymentRepository payments,
                            PaymentService paymentService, CardPaymentService cardPayments,
                            PaymentStatusService paymentStatus, MerchantService merchants, MerchantBilling billing,
                            TransactionTemplate tx, GatewayProperties props, Clock clock, PlatformSettings settings,
-                           WebhookTargets webhookTargets, BookedPayments booked) {
+                           WebhookTargets webhookTargets, BookedPayments booked, PromptLimit promptLimit) {
+        this.promptLimit = promptLimit;
         this.booked = booked;
         this.webhookTargets = webhookTargets;
         this.settings = settings;
@@ -370,6 +373,7 @@ public class CheckoutService {
                                     reference, session.getDescription(),
                                     session.getCallbackUrl(), session.getId()));
                     payment = p.payment();
+                    promptLimit.check(payment);
                     initiate = () -> paymentService.initiate(p);
                 }
             } catch (ApiException e) {
@@ -436,7 +440,7 @@ public class CheckoutService {
     /** The payer's own mistakes pass through; the merchant's circumstances do not. */
     private static ApiException forPayer(ApiException e, CheckoutSession session, PaymentMethod method) {
         return switch (e.code()) {
-            case INVALID_MSISDN, PROVIDER_NOT_DETECTED, VALIDATION_FAILED -> e;
+            case INVALID_MSISDN, PROVIDER_NOT_DETECTED, VALIDATION_FAILED, CHECKOUT_NUMBER_LIMITED -> e;
             case PROVIDER_UNAVAILABLE, PROVIDER_NOT_CONFIGURED -> {
                 log.warn("Checkout session {}: attempt refused: {} {}", session.getId(), e.code(), e.getMessage());
                 yield method == PaymentMethod.CARD ? unavailable(method)

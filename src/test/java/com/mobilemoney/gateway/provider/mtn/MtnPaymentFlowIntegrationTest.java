@@ -248,7 +248,108 @@ class MtnPaymentFlowIntegrationTest extends IntegrationTest {
                 .withRequestBody(equalToJson("{\"providerCallbackHost\":\"gw.example.com\"}")));
     }
 
+    // --- prompts from checkout links, per phone number ---
+
+    @Test
+    void oneNumberIsNotAskedAgainAndAgainWhicheverShopsLinkItIs() throws Exception {
+        String number = "0772610001";
+        rejectAtOnce();
+        for (int i = 0; i < 5; i++) {
+            payLink(newLink(newMerchant("AGGREGATOR", "LIVE")), number).andExpect(status().isOk());
+        }
+        TestMerchant m = newMerchant("AGGREGATOR", "LIVE");
+        String link = newLink(m);
+        mtn.resetRequests();
+        payLink(link, "+256 772 610001").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("CHECKOUT_NUMBER_LIMITED"))
+                .andExpect(jsonPath("$.fields.msisdn").value(
+                        "This number was asked to pay too many times. Try again in 60 minutes, or use another number."));
+        mtn.verify(0, postRequestedFor(urlEqualTo("/collection/v1_0/requesttopay")));
+
+        // It used no attempt and left no payment, and the link still works for another number.
+        assertThat(jdbc.sql("select count(*) from payments where merchant_id = :m").param("m", UUID.fromString(m.id()))
+                .query(Integer.class).single()).isZero();
+        payLink(link, "0772610002").andExpect(status().isOk()).andExpect(jsonPath("$.attemptsRemaining").value(4));
+        // What a merchant asks for with its own key is its own business.
+        createPayment(m, number).andExpect(status().isAccepted());
+
+        // An hour after the first of them there is room for one more.
+        jdbc.sql("""
+                update payments set created_at = created_at - interval '1 hour' where id = (select id from payments
+                where msisdn = '256772610001' and checkout_session_id is not null order by created_at limit 1)
+                """).update();
+        payLink(newLink(m), number).andExpect(status().isOk());
+        payLink(newLink(m), number).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void approvedPromptsAndSimulatedOnesDontCount() throws Exception {
+        rejectAtOnce();
+        TestMerchant live = newMerchant("AGGREGATOR", "LIVE");
+        for (int i = 0; i < 5; i++) {
+            payLink(newLink(live), "0772610003").andExpect(status().isOk());
+        }
+        jdbc.sql("update payments set status = 'SUCCESSFUL' where msisdn = '256772610003'").update();
+        payLink(newLink(live), "0772610003").andExpect(status().isOk());
+
+        TestMerchant test = newMerchant("AGGREGATOR", "TEST");
+        for (int i = 0; i < 7; i++) {
+            payLink(newLink(test), "0772610013").andExpect(status().isOk());
+        }
+        payLink(newLink(live), "0772610013").andExpect(status().isOk());
+    }
+
+    @Test
+    void linksOpenedAtTheSameMomentAreCountedToo() throws Exception {
+        TestMerchant m = newMerchant("AGGREGATOR", "LIVE");
+        java.util.List<String> links = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            links.add(newLink(m));
+        }
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(10)) {
+            var answers = links.stream().map(link -> pool.submit(() -> {
+                go.await();
+                return payLink(link, "0772610004").andReturn().getResponse().getStatus();
+            })).toList();
+            go.countDown();
+            java.util.List<Integer> statuses = new java.util.ArrayList<>();
+            for (var answer : answers) {
+                statuses.add(answer.get());
+            }
+            assertThat(statuses).filteredOn(s -> s == 200).hasSize(5);
+            assertThat(statuses).filteredOn(s -> s == 429).hasSize(5);
+        }
+        mtn.verify(5, postRequestedFor(urlEqualTo("/collection/v1_0/requesttopay")));
+    }
+
     // --- helpers ---
+
+    /** The network refuses at once, so nothing is left waiting. */
+    private void rejectAtOnce() {
+        mtn.stubFor(post("/collection/v1_0/requesttopay").willReturn(aResponse().withStatus(400)
+                .withHeader("Content-Type", "application/json").withBody("{\"code\":\"PAYER_NOT_FOUND\"}")));
+    }
+
+    /** The token of a new checkout link. */
+    private String newLink(TestMerchant m) throws Exception {
+        String url = parse(mvc.perform(postJson("/api/v1/checkout-sessions",
+                        "{\"amount\": 5000, \"merchantReference\": \"" + UUID.randomUUID() + "\"}")
+                        .header("Authorization", m.bearer()).header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).at("/url").asString();
+        return url.substring(url.lastIndexOf('/') + 1);
+    }
+
+    /** Each time from another address, as the limit per address is not what is looked at. */
+    private ResultActions payLink(String token, String msisdn) throws Exception {
+        var random = java.util.concurrent.ThreadLocalRandom.current();
+        String address = "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "." + random.nextInt(1, 255);
+        return mvc.perform(postJson("/api/public/checkout/" + token + "/pay", "{\"msisdn\":\"" + msisdn + "\"}")
+                .with(request -> {
+                    request.setRemoteAddr(address);
+                    return request;
+                }));
+    }
 
     static MockHttpServletRequestBuilder postJson(String url, String body) {
         return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url)

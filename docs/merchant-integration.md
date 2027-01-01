@@ -588,6 +588,7 @@ After the customer paid by card:
 | 409 | `CHECKOUT_ALREADY_PAID` | The session is `PAID`. |
 | 410 | `CHECKOUT_CLOSED` | The session is `EXPIRED` or `CANCELLED`. |
 | 429 | `CHECKOUT_ATTEMPTS_EXCEEDED` | The session has started all the payments it may. |
+| 429 | `CHECKOUT_NUMBER_LIMITED` | This phone number was asked to pay too often lately (`fields.msisdn` says when to try again). See [Rate limits](#rate-limits). No attempt is used. |
 | 429 | `RATE_LIMITED` | Too many requests from this address. See [Rate limits](#rate-limits). |
 | 503 | `CHECKOUT_UNAVAILABLE` | Your account can't take this payment right now. The reason is not given here; start one with your API key to see it. |
 
@@ -912,7 +913,8 @@ Wait at least that long before retrying, with backoff if it keeps happening.
 
 What customers do on a [checkout link](#what-the-customer-sees) does not count against your allowance. Those
 requests are limited per customer address instead: 120 requests a minute, of which 10 may start a payment or
-give one up.
+give one up. One phone number gets at most 5 payment prompts an hour from checkout links, of all shops together, so that
+nobody can flood a stranger's phone. Prompts that were approved don't count, nor do simulated test payments.
 
 ## Going live checklist
 
