@@ -133,7 +133,7 @@ Unpaid orders are counted from the orders themselves, so the limits hold with se
 visitor's address is kept only as a keyed hash.
 
 **Personal data.** The shop collects names, phones and addresses, so it has a privacy notice (the
-business's own text from the plugin's page, otherwise a standard one that still needs a legal check), and a rule for how long
+business's own text from the settings, otherwise a standard one that still needs a legal check), and a rule for how long
 the details of unpaid orders are kept. InvenTree keeps a copy of every email it sends, with the address and the order's
 link. Built: details are deleted 30 days after the order is cancelled, and never written to
 InvenTree's history of changes.
@@ -141,7 +141,7 @@ InvenTree's history of changes.
 ## 8. Settings
 
 On the plugin's page and in the staff app, superusers only: shop on or off, shop address, shop key (shown once, can be
-replaced), low-stock number, hold time, the limits above, delivery areas with fees, pickup, contact details.
+replaced), low-stock number, hold time, the limits above, delivery areas with fees, pickup, contact details, privacy notice.
 
 The shop site itself needs two values: `INVENTREE_URL` and `SHOP_KEY`. The same code serves another business as a second
 deployment with its own two values.
