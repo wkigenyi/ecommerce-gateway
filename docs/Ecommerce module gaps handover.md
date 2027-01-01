@@ -228,7 +228,7 @@ The repositories already have a working handover convention. Use it, so each gap
 - Payments stay booked in Fineract per day, not one by one; instead every Fineract line opens the payments behind it (Dec 31, UI brief 0037, `docs/accounting-design.md` 8.1). The gateway side is built; the console screens are to do
 - New merchants start in test mode with a TEST key; an admin approves LIVE; contact email and phone are required (Dec 29, UI brief 0026)
 - The storefront's connection details move into an InvenTree plugin, tested before they are saved, and currency and limits come from the gateway (Dec 29, `docs/storefront-connection-plugin.md`). Built: the gateway's `GET /api/v1/capabilities` and `GET /api/v1/webhooks/{id}`. The plugin (0.2.0) and the storefront part are built, tested together and pushed. To do: go live (section 5 there); test over https; stop a second sign-in from ending the first (section 7 there).
-- A public online shop, one per business, where shoppers buy without signing in (Dec 31, `docs/public-shop.md`). InvenTree access stays in the plugin, not in the gateway. Specified, nothing built. The gateway part is small: a limit on payment prompts per phone number on checkout pages.
+- A public online shop, one per business, where shoppers buy without signing in (Dec 31, `docs/public-shop.md`). InvenTree access stays in the plugin, not in the gateway. Built and tested, not released (Jan 1): catalogue, checkout, tracking, emails, and the gateway's limit on payment prompts per phone number. To do: a privacy notice on the shop site, then release it (`docs/public-shop-go-live.md`).
 
 **Go-live inputs, not blockers**
 
